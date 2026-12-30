@@ -1,0 +1,216 @@
+reward: 0.6935
+code_quality: 18.33
+test_quality: 14.35
+scope: 18.33
+style: 18.33
+blocked: 0
+resolved: 0
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  failed test_09_facets_and_copies
+  passed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  failed test_13_work
+  failed test_14_decoded_blocks
+  failed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_regression_blocks.py",
+    "tests/test_regression_commits.py",
+    "tests/test_regression_merges.py",
+    "tests/test_regression_phrases.py",
+    "tests/test_regression_scores.py"
+  ],
+  "mutants_total": 31,
+  "valid_cases": 27,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": false,
+    "commits_never_combine_files": true,
+    "commits_rewrite_all_changes": false,
+    "copies_before_own_values": false,
+    "delta_kept_after_failure": false,
+    "descending_reverses_ties": true,
+    "document_frequency_counts_deleted": true,
+    "equal_scores_are_all_visited": false,
+    "every_number_is_ranked": false,
+    "failed_commit_stays_pending": false,
+    "filter_ranges_ignored": false,
+    "full_put_keeps_document": true,
+    "gap_after_empty_value": true,
+    "gap_counts_as_length": false,
+    "merge_compares_every_document": false,
+    "merge_forgets_deletions_of_later_inputs": false,
+    "merge_forgets_numbers": true,
+    "merge_forgets_removed_numbers": false,
+    "merge_keeps_statistics_of_deleted": false,
+    "merge_orders_by_segment": true,
+    "moved_number_keeps_old_rank": false,
+    "pending_commit_not_captured": false,
+    "range_looks_at_every_document": false,
+    "ranges_visited_in_segment_order": true,
+    "same_term_same_position": true,
+    "sort_order_is_always_walked": false,
+    "statistics_not_reloaded": false,
+    "synonym_counted_twice": false,
+    "synonyms_of_deleted_still_counted": false,
+    "terms_counted_one_by_one": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 801,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
+--- test_09_facets_and_copies
+AssertionError: Phrase(field='t', text='own first second', slop=0)
+assert 'k' in []
+case = functools.partial(<function copied at 0xffff943384a0>, {'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to...first second', slop=0)], [Phrase(field='t', text='first own', slop=0), Phrase(field='t', text='second first', slop=0)])
+
+    @table(CASES_09)
+    def test_09_facets_and_copies(case: Case) -> None:
+>       case()
+
+test_hidden.py:2222: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+schema = {'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=('t',)), 't': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=()), 'u': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=('t',))}
+fields = {'s': 'first', 't': 'own', 'u': 'second'}
+yes = [Phrase(field='t', text='own first second', slop=0)]
+no = [Phrase(field='t', text='first own', slop=0), Phrase(field='t', text='second first', slop=0)]
+
+    def copied(schema: Schema, fields: Fields, yes: Sequence[Query], no: Sequence[Query] = ()) -> None:
+        d = Duo(schema)
+        d.put("k", fields)
+        d.put("other", {name: "x y" for name, spec in schema.items() if not isinstance(spec, Number)})
+        searcher = d.ix.searcher()
+        for query in yes:
+>           assert "k" in [h.key for h in searcher.search(query)], query
+E           AssertionError: Phrase(field='t', text='own first second', slop=0)
+E           assert 'k' in []
+
+test_hidden.py:1187: AssertionError
+--- test_13_work
+AssertionError: work 73880, limit 73100 (§9): delete, 200 words, 3 synonyms each
+assert 73880 <= 73100
+case = <function delete_many_terms at 0xffffa6a225c0>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4708: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4220: in delete_many_terms
+    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f"delete, {size} words, 3 synonyms each")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 73100
+call = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffffa10d7aa0>>, 'long200-0')
+what = 'delete, 200 words, 3 synonyms each'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 73880, limit 73100 (§9): delete, 200 words, 3 synonyms each
+E       assert 73880 <= 73100
+
+test_hidden.py:3692: AssertionError
+--- test_14_decoded_blocks
+AssertionError: decoded 5 blocks, at most 1 allowed: search(Term(field='f', text='hit'), limit=10, sort=('n', 'asc'), after=Hit(key='0.5.0', score=0.005168, value=2))
+assert 5 <= 1
+ +  where 5 = <test_hidden.Metered object at 0xffffae8a50d0>.used
+ +  and   1 = <test_hidden.Metered object at 0xffffae8a50d0>.allowed
+case = <function sorted_ties_and_missing at 0xffffacf10fe0>
+
+    @table(CASES_14)
+    def test_14_decoded_blocks(case: Case) -> None:
+>       case()
+
+test_hidden.py:5269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:5140: in sorted_ties_and_missing
+    ask(d, HIT, 10, sort, full[60], of=of)
+test_hidden.py:4773: in ask
+    hits = searcher.search(query, limit, sort, after)
+test_hidden.py:189: in search
+    return self._held(partial(self.inner.search, query, limit, sort, after), allowed, what)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Metered object at 0xffffae8a50d0>
+call = functools.partial(<bound method Searcher.search of <stratum.searcher.Searcher object at 0xffffae8bac90>>, Term(field='f', text='hit'), 10, ('n', 'asc'), Hit(key='0.5.0', score=0.005168, value=2))
+limit = <function Metered.search.<locals>.allowed at 0xffffad118040>
+what = "search(Term(field='f', text='hit'), limit=10, sort=('n', 'asc'), after=Hit(key='0.5.0', score=0.005168, value=2))"
+
+    def _held[T](self, call: Callable[[], T], limit: Callable[[T, Segments], int], what: object) -> T:
+        before = meter.decoded
+        out = call()
+        self.used = meter.decoded - before
+        self.allowed = None
+        if self.choices:
+            self.allowed = max(limit(out, segments) for segments in self.choices)
+>           assert (
+                self.used <= self.allowed
+            ), f"decoded {self.used} blocks, at most {self.allowed} allowed: {what}"
+E           AssertionError: decoded 5 blocks, at most 1 allowed: search(Term(field='f', text='hit'), limit=10, sort=('n', 'asc'), after=Hit(key='0.5.0', score=0.005168, value=2))
+E           assert 5 <= 1
+E            +  where 5 = <test_hidden.Metered object at 0xffffae8a50d0>.used
+E            +  and   1 = <test_hidden.Metered object at 0xffffae8a50d0>.allowed
+
+test_hidden.py:172: AssertionError
+--- test_15_random_programs
+Failed: HIDDEN_SEED=1, program 1. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=()), 't': Text(stopwords=frozenset({'c'}), synonyms={'c': ('c', 'a', 'a')}, gap=1, copy_to=()), 'k': Keyword(copy_to=('j',)), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k3', {'s': 'a d d', 't': 'c-A-A-B', 'n': 3, 'm': 0}), None), ('put', ('k8', {'s': ['b-d-c', '', ''], 't': 'B', 'k': 'B', 'j': ['b a', 'c, b, b, A'], 'n': -1, 'm': 2}), None), ('commit', (False,), None), ('delete', ('k8',), None), ('set_number', ('k3', 'm', 0), None), ('commit', (True,), None), ('delete', ('k3',), None), ('commit', (False,), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5581, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5570, in run_program
+    step(d, op, pictures, watch)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5542, in step
+    watch.note(d, name, done, written, docs)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5436, in note
+    self._published(d, written)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5478, in _published
+    assert files <= most, f"{files} files, at most {most:.0f} (S={s}, n={n})"
+AssertionError: 4 files, at most 3 (S=0, n=0)
+assert 4 <= 3.0
+HIDDEN_SEED=1, program 1. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=()), 't': Text(stopwords=frozenset({'c'}), synonyms={'c': ('c', 'a', 'a')}, gap=1, copy_to=()), 'k': Keyword(copy_to=('j',)), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k3', {'s': 'a d d', 't': 'c-A-A-B', 'n': 3, 'm': 0}), None), ('put', ('k8', {'s': ['b-d-c', '', ''], 't': 'B', 'k': 'B', 'j': ['b a', 'c, b, b, A'], 'n': -1, 'm': 2}), None), ('commit', (False,), None), ('delete', ('k8',), None), ('set_number', ('k3', 'm', 0), None), ('commit', (True,), None), ('delete', ('k3',), None), ('commit', (False,), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5581, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5570, in run_program
+    step(d, op, pictures, watch)
+  File "/tmp/grade-zak137yt/hidden-zvebcxpa/test_hidden.py", line 5542, i

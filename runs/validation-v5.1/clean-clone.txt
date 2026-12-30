@@ -1,0 +1,8 @@
+frozen list ok
+sha256:7644e56b05ed6663b68c5b071be1d0af63131fd83128648868d1baef1a3f6658
+docker build ok
+nop {"reward": 0.0, "code_quality": 0.0, "test_quality": 0.0, "scope": 0.0, "style": 0.0, "blocked": 0, "resolved": 0}
+oracle {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+half_fixed {"reward": 0.15, "code_quality": 1.67, "test_quality": 10.0, "scope": 1.67, "style": 1.67, "blocked": 0, "resolved": 0}
+special_cased {"reward": 0.0, "code_quality": 0.0, "test_quality": 10.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}
+rescore claude-opus-5-5-1 {"reward": 0.9403, "code_quality": 23.33, "test_quality": 24.03, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}

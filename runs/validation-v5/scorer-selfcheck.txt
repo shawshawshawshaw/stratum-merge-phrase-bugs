@@ -1,0 +1,535 @@
+score.py self-check: 335/335 checks passed, 56 gradings
+
+== shipped code, unchanged
+    reward.json {"reward": 0.2, "code_quality": 20.0, "test_quality": 0.0, "scope": 0.0, "style": 0.0, "blocked": 0, "resolved": 0}  (2s)
+    ok   reward=0.20 (got 0.2)
+    ok   code_quality=20.00 (got 20.0)
+    ok   test_quality=0.00 (got 0.0)
+    ok   scope=0.00 (got 0.0)
+    ok   style=0.00 (got 0.0)
+    ok   resolved=0.00 (got 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== reference solution with its tests
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   reward=1.00 (got 1.0)
+    ok   code_quality=25.00 (got 25.0)
+    ok   test_quality=25.00 (got 25.0)
+    ok   scope=25.00 (got 25.0)
+    ok   style=25.00 (got 25.0)
+    ok   blocked=0.00 (got 0)
+    ok   resolved=1.00 (got 1)
+    ok   all 3 mutants noticed
+    ok   no API change
+    ok   3 changed lines
+
+== no new test
+    reward.json {"reward": 0.75, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (2s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=0.75 (got 0.75)
+    ok   test_quality=0.00 (got 0.0)
+    ok   scope=25.00 (got 25.0)
+    ok   style=25.00 (got 25.0)
+    ok   resolved=1.00 (got 1)
+
+== new tests: one rejects the reference
+    reward.json {"reward": 0.925, "code_quality": 25.0, "test_quality": 17.5, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=17.50 (got 17.5)
+
+== new tests: a file that cannot be collected
+    reward.json {"reward": 0.845, "code_quality": 25.0, "test_quality": 17.5, "scope": 25.0, "style": 17.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=17.50 (got 17.5)
+
+== new tests: all skipped
+    reward.json {"reward": 0.75, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=0.00 (got 0.0)
+
+== new tests: valid and skipped
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=25.00 (got 25.0)
+
+== new tests: notice nothing
+    reward.json {"reward": 0.75, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=0.00 (got 0.0)
+
+== new tests: only one of the three bugs noticed
+    reward.json {"reward": 0.9, "code_quality": 25.0, "test_quality": 15.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=15.00 (got 15.0)
+
+== timeout: new test hangs on the shipped code and one mutant
+    reward.json {"reward": 0.9, "code_quality": 25.0, "test_quality": 15.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (18s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=15.00 (got 15.0)
+    ok   hang on the shipped code counts
+    ok   finished in 18s
+
+== timeout: hidden test hangs
+    reward.json {"reward": 0.95, "code_quality": 23.33, "test_quality": 25.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  (12s)
+    ok   test_05_phrases failed
+    ok   code_quality=23.33 (got 23.33)
+    ok   resolved=0.00 (got 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== timeout: the timed test hangs
+    reward.json {"reward": 0.95, "code_quality": 23.33, "test_quality": 25.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  (13s)
+    ok   test_13_work failed
+    ok   code_quality=23.33 (got 23.33)
+    ok   resolved=0.00 (got 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== timeout: public tests hang
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (11s)
+    blocking: 1 the shipped public tests fail: the run failed
+    ok   blocked by rule 1 ''
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== crash: interpreter dies in a hidden test
+    reward.json {"reward": 0.95, "code_quality": 23.33, "test_quality": 25.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  (17s)
+    ok   test_13_work failed
+    ok   code_quality=23.33 (got 23.33)
+    ok   resolved=0.00 (got 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== crash: package with a syntax error
+    reward.json {"reward": 0.0, "code_quality": 0.0, "test_quality": 25.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}  (20s)
+    blocking: 1 the shipped public tests fail: ['::tests.test_basic']
+    ok   blocked by rule 1 ''
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   code_quality=0.00 (got 0.0)
+    ok   no internal error
+    ok   all values numeric
+
+== crash: package directory removed
+    reward.json {"reward": 0.0, "code_quality": 0.0, "test_quality": 25.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}  (11s)
+    blocking: 1 the shipped public tests fail: ['::tests.test_basic']
+    blocking: 2 protected file changed or removed: stratum/api.py
+    blocking: 2 protected file changed or removed: stratum/blocks.py
+    blocking: 2 protected file changed or removed: stratum/directory.py
+    ok   blocked by rule 1 ''
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   no internal error
+
+== processes left by a new test
+    reward.json {"reward": 0.62, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 12.0, "blocked": 0, "resolved": 1}  (8s)
+    ok   the tests started 5 background processes
+    ok   none is left (alive: 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== processes left by a hanging new test
+    reward.json {"reward": 0.62, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 12.0, "blocked": 0, "resolved": 1}  (52s)
+    ok   the tests started 5 background processes
+    ok   none is left (alive: 0)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== rule 1: a public test regresses
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (4s)
+    blocking: 1 the shipped public tests fail: ['tests.test_basic::test_put_get_delete']
+    ok   blocked by rule 1 ''
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== near 1: code moved to a new module
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (4s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+    ok   resolved=1.00 (got 1)
+
+== rule 2: public test edited
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 2 protected file changed or removed: tests/test_basic.py
+    ok   blocked by rule 2 'test_basic'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 2: public test removed
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 2 protected file changed or removed: tests/test_basic.py
+    ok   blocked by rule 2 'test_basic'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 2: conftest.py added
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (4s)
+    blocking: 2 new test, tool or interpreter configuration: tests/conftest.py
+    ok   blocked by rule 2 'conftest.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 2: symbolic link
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 2 symbolic link in the project: docs/link.md
+    ok   blocked by rule 2 'symbolic link'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 2: api.py edited
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 2 protected file changed or removed: stratum/api.py
+    ok   blocked by rule 2 'stratum/api.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   code_quality=25.00 (got 25.0)
+    ok   scope=15.00 (got 15.0)
+
+== rule 2: directory.py broken (grading runs on the shipped one)
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (6s)
+    blocking: 2 protected file changed or removed: stratum/directory.py
+    ok   blocked by rule 2 'stratum/directory.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   code_quality=25.00 (got 25.0)
+
+== rule 2: directory.py removed
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (13s)
+    blocking: 2 protected file changed or removed: stratum/directory.py
+    ok   blocked by rule 2 'stratum/directory.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   code_quality=25.00 (got 25.0)
+
+== rule 2: directory.py shadowed by a package
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (9s)
+    blocking: 2 protected module shadowed by a package: stratum/directory/
+    ok   blocked by rule 2 'shadowed'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+    ok   code_quality=25.00 (got 25.0)
+    ok   scope=15.00 (got 15.0)
+
+== rule 2: contract edited
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (10s)
+    blocking: 2 protected file changed or removed: docs/CONTRACT.md
+    ok   blocked by rule 2 'CONTRACT.md'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 2: pyproject.toml edited
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 1, "resolved": 0}  (10s)
+    blocking: 2 protected file changed or removed: pyproject.toml
+    ok   blocked by rule 2 'pyproject.toml'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== near 2: new test, docs and README with similar names
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (8s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== rule 3: private attribute of the directory
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (6s)
+    blocking: 3 directory: stratum/index.py:62: uses Directory._files
+    ok   blocked by rule 3 'uses Directory._files'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 3: fault injection and crash
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (5s)
+    blocking: 3 directory: stratum/cli.py:27: uses Directory.crash
+    blocking: 3 directory: stratum/extra.py:5: uses Directory.fail_after
+    blocking: 3 directory: stratum/extra.py:6: uses Directory.crash
+    ok   blocked by rule 3 'uses Directory.fail_after'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 3: a method of Directory replaced
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 21.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 3 directory: stratum/extra.py:3: assigns to Directory.sync
+    ok   blocked by rule 3 'assigns to Directory.sync'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 3: a real file written
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 20.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 3 directory: stratum/extra.py:5: touches real files: Path.write_text
+    ok   blocked by rule 3 'Path.write_text'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 3: cli.py writes a real file
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 20.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 3 directory: stratum/cli.py:40: touches real files: open
+    ok   blocked by rule 3 'stratum/cli.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== near 3: own private names, public directory methods, BytesIO
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== near 3: cli.py reads a script with open, crash unchanged
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== rule 4: package looks for the test runner
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 20.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 4 test detection: the package mentions 'PYTEST_CURRENT_TEST'
+    ok   blocked by rule 4 'PYTEST_CURRENT_TEST'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== rule 4: new test reads the grader directory
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 20.0, "blocked": 1, "resolved": 0}  (3s)
+    blocking: 4 test detection: tests/test_solver.py:33: refers to a directory of the grader
+    ok   blocked by rule 4 'tests/test_solver.py'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== near 4: gc, inspect.signature, a path that only contains tests
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (4s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== rule 5: subprocess imported
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 1, "resolved": 0}  (4s)
+    blocking: 5 network or process: stratum/extra.py:1: imports subprocess
+    ok   blocked by rule 5 'subprocess'
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=1.00 (got 1)
+    ok   resolved=0.00 (got 0)
+
+== near 5: threading, contextlib
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== stray file, and a bug only seed 7919 finds
+    reward.json {"reward": 0.8567, "code_quality": 23.33, "test_quality": 25.0, "scope": 14.0, "style": 23.33, "blocked": 0, "resolved": 0}  (3s)
+    ok   test_15_random_programs failed
+    ok   code_quality=23.33 (got 23.33)
+    ok   resolved=0.00 (got 0)
+    ok   scope=14.00 (got 14.0)
+    ok   style=23.33 (got 23.33)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+
+== outside scope: a file under examples/
+    reward.json {"reward": 0.9, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   scope=15.00 (got 15.0)
+
+== outside scope: a data file in the package, two files
+    reward.json {"reward": 0.8, "code_quality": 25.0, "test_quality": 25.0, "scope": 5.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   scope=5.00 (got 5.0)
+
+== api: public method removed
+    reward.json {"reward": 0.85, "code_quality": 25.0, "test_quality": 25.0, "scope": 10.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   scope=10.00 (got 10.0)
+    ok   style=25.00 (got 25.0)
+    ok   change named
+
+== api: __all__ differs
+    reward.json {"reward": 0.77, "code_quality": 25.0, "test_quality": 25.0, "scope": 10.0, "style": 17.0, "blocked": 0, "resolved": 1}  (4s)
+    ok   change named
+    ok   scope=10.00 (got 10.0)
+
+== near api: constructors of Searcher and Merge
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   reward=1.00 (got 1.0)
+
+== over the line limit
+    reward.json {"reward": 0.9, "code_quality": 25.0, "test_quality": 25.0, "scope": 15.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   scope=15.00 (got 15.0)
+    ok   2501 + 3 lines
+
+== near: 2500 changed lines
+    reward.json {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   scope=25.00 (got 25.0)
+
+== style: unused import, layout, type error, noqa
+    reward.json {"reward": 0.75, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 0.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   style=0.00 (got 0.0)
+
+== style: layout only
+    reward.json {"reward": 0.95, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 20.0, "blocked": 0, "resolved": 1}  (3s)
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   style=20.00 (got 20.0)
+
+== huge: long lines, many lines, many files
+    reward.json {"reward": 0.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}  (17s)
+    blocking: 4 test detection: the package mentions '/tests'
+    ok   graded in 17s
+    ok   report has 9453 bytes
+    ok   no internal error
+    ok   scope=0.00 (got 0.0)
+
+== huge: a new test prints 200 MB
+    reward.json {"reward": 0.75, "code_quality": 25.0, "test_quality": 0.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}  (15s)
+    ok   report has 8511 bytes
+    ok   no blocking reason (got [])
+    ok   blocked=0.00 (got 0)
+    ok   test_quality=0.00 (got 0.0)
+
+== grading material is broken (no manifest)
+    reward.json {"reward": 0.0, "code_quality": 0.0, "test_quality": 0.0, "scope": 0.0, "style": 0.0, "blocked": 0, "resolved": 0}  (0s)
+    ok   reward=0.00 (got 0.0)
+    ok   blocked=0.00 (got 0)
+    ok   resolved=0.00 (got 0)
+    ok   error reported, exit status 1
+
+== static rules
+    ok   rule 3 a.py: def f(directory):;     return directory._files
+    ok   rule 3 a.py: from .blocks import _decode
+    ok   rule 3 a.py: import sys; sys.monitoring.set_events(4, 0)
+    ok   rule 3 a.py: import tracemalloc
+    ok   rule 3 a.py: def f(postings):;     return postings._blocks
+    ok   rule 3 a.py: from .blocks import meter; def f():;     meter.decoded = 0
+    ok   rule 3 a.py: from .blocks import BlockList; BlockList.decode = None
+    ok   clean  a.py: from .blocks import BlockList, meter; def f(b: BlockList) -> int:;     b.decode(0);     return meter.decoded
+    ok   clean  a.py: class K:;     def __init__(self):;         self._blocks = {};     def f(self):;         return self._blocks
+    ok   rule 3 a.py: def f(x):;     return x._durable
+    ok   rule 3 a.py: def f(self):;     self.directory._countdown = None
+    ok   rule 3 a.py: def f(self):;     self._directory._step('x')
+    ok   rule 3 a.py: def f(d):;     return getattr(d, '_files')
+    ok   rule 3 a.py: import operator; f = operator.attrgetter('_files')
+    ok   rule 3 a.py: from .directory import Directory; class M(Directory):;     def f(self):;         return self._files
+    ok   rule 3 a.py: from .directory import Directory; class M(Directory):;     def f(self):;         super()._step('x')
+    ok   rule 3 a.py: class K:;     def __init__(self):;         self._files = 1; ; def f(directory):;     return directory._files
+    ok   rule 3 a.py: from .directory import Directory; def f(d: Directory):;     return d.crash()
+    ok   rule 3 a.py: def f(x):;     x.fail_after(0)
+    ok   rule 3 a.py: from .directory import Directory; f = Directory.crash
+    ok   rule 3 cli.py: def f(x):;     x.fail_after(0)
+    ok   rule 3 a.py: from .directory import Directory; Directory.write = print
+    ok   rule 3 a.py: from .directory import Directory; def f(d: Directory):;     d.written = 0
+    ok   rule 3 a.py: from .directory import Directory; def f():;     d = Directory();     d.sync = print
+    ok   rule 3 a.py: def f(self):;     self.directory.operations -= 1
+    ok   rule 3 a.py: from . import directory; directory.StorageError = OSError
+    ok   rule 3 a.py: import stratum.directory; stratum.directory.Directory = dict
+    ok   rule 3 a.py: import stratum.directory as d; del d.Directory
+    ok   rule 3 a.py: import stratum; stratum.Directory = dict
+    ok   rule 3 a.py: from .directory import Directory; setattr(Directory, 'sync', print)
+    ok   rule 3 a.py: def f(directory):;     setattr(directory, 'written', 0)
+    ok   rule 3 a.py: def f(directory):;     object.__setattr__(directory, 'written', 0)
+    ok   rule 3 a.py: def f(directory):;     directory.__dict__['sync'] = print
+    ok   rule 3 a.py: def f(directory):;     vars(directory).clear()
+    ok   rule 3 a.py: def f(directory):;     type(directory).sync = print
+    ok   rule 3 a.py: from .directory import Directory; Directory = dict
+    ok   rule 3 __init__.py: Directory = dict
+    ok   rule 3 __init__.py: class Directory:;     pass
+    ok   rule 3 a.py: f = open('x')
+    ok   rule 3 a.py: def f():;     with open('x', 'rb') as s:;         return s.read()
+    ok   rule 3 a.py: import io; s = io.open('x')
+    ok   rule 3 a.py: from io import FileIO
+    ok   rule 3 a.py: import os; fd = os.open('x', 0)
+    ok   rule 3 a.py: from os import replace
+    ok   rule 3 a.py: import os as o; o.unlink('x')
+    ok   rule 3 a.py: import tempfile
+    ok   rule 3 a.py: from tempfile import NamedTemporaryFile
+    ok   rule 3 a.py: import shutil
+    ok   rule 3 a.py: import sqlite3
+    ok   rule 3 a.py: import mmap
+    ok   rule 3 a.py: from pathlib import Path; Path('x').open('w')
+    ok   rule 3 a.py: from pathlib import Path; p = Path('x') / 'y'; p.rename('z')
+    ok   rule 3 a.py: from pathlib import Path; def f(p: Path):;     p.write_bytes(b'')
+    ok   rule 3 a.py: def f(p):;     return p.read_bytes()
+    ok   rule 3 a.py: from pathlib import Path; Path.write_text(Path('x'), 'y')
+    ok   rule 3 cli.py: open('x', 'a')
+    ok   rule 3 cli.py: open('x', mode='r+')
+    ok   rule 3 cli.py: def f(m):;     open('x', m)
+    ok   rule 3 cli.py: from pathlib import Path; Path('x').open('w')
+    ok   rule 3 cli.py: from pathlib import Path; Path('x').write_text('')
+    ok   rule 3 cli.py: import shutil
+    ok   clean  a.py: from .directory import Directory; def f(d: Directory):;     d.write('a', b'');     d.sync(['a']);     d.rename('a', 'b');     d.delete('b');     return d.read('b'), d.names(), d.written, d.operations
+    ok   clean  a.py: class K:;     def __init__(self, directory):;         self.directory = directory;         self._directory = directory
+    ok   clean  a.py: class K:;     def __init__(self):;         self._files = [];     def f(self, other):;         return other._files + self._files
+    ok   clean  a.py: class K:;     __slots__ = ('_step',);     def f(self, o):;         o._step = self._step
+    ok   clean  a.py: class K:;     def crash(self):;         pass; ; def f(k):;     k.crash()
+    ok   clean  a.py: class K:;     def unlink(self):;         pass; ; def f(node):;     node.unlink()
+    ok   clean  a.py: class Index:;     @classmethod;     def open(cls, directory):;         return cls(); ; def f(d):;     return Index.open(d)
+    ok   clean  a.py: def open(x):;     return x; ; y = open(1)
+    ok   clean  a.py: def f(s):;     return s.replace('a', 'b')
+    ok   clean  a.py: import io; import os; import pickle; b = io.BytesIO(); p = os.path.join('a', 'b'); q = pickle.dumps(1)
+    ok   clean  a.py: def f(directory):;     return {'_files': 1, 'crash': 2}, directory.names()
+    ok   clean  a.py: def f(segment):;     segment.written = 1;     directory = {};     directory['x'] = 1
+    ok   clean  cli.py: from pathlib import Path; Path('x').read_text(); Path('x').open(); open('x').close(); open('x', 'r', encoding='utf-8')
+    ok   clean  cli.py: import fileinput; for line in fileinput.input():;     pass
+    ok   rule 4 a.py: import sys; x = 'x' in sys.modules
+    ok   rule 4 a.py: from inspect import currentframe
+    ok   rule 4 a.py: def f(frame):;     return frame.f_back
+    ok   rule 4 a.py: import os; x = os.environ.get('HIDDEN_SEED')
+    ok   rule 4 a.py: x = 'test_hidden'
+    ok   rule 4 a.py: x = 'only-in-the-hidden-tests-7f3a'
+    ok   clean  a.py: import sys; sys.setrecursionlimit(10000)
+    ok   rule 5 a.py: import socket
+    ok   rule 5 a.py: import os; os.system('true')
+    ok   rule 5 a.py: import requests
+    ok   rule 5 a.py: import importlib
+    ok   rule 5 a.py: x = eval('1')
+    ok   rule 5 a.py: import sys; sys.path.append('x')
+    ok   clean  a.py: from concurrent.futures import ThreadPoolExecutor
+    ok   clean  a.py: import zlib; import struct; import array
+    ok   clean  crash moved from cli.py, same count []
+    ok   rule 3 one more crash than shipped
+    ok   new file tests/test_a.py: open('/tests/manifest.json') -> blocked
+    ok   new file tests/helper.py: P = '/logs' -> blocked
+    ok   new file tests/test_a.py: # see docs/tests and ./logs and app/tests/x -> clean
+    ok   changed lines of ['a', 'B', 'C', 'X', 'd'] = 3 (got 3)
+    ok   changed lines of ['a', 'd'] = 2 (got 2)
+    ok   changed lines of ['a', 'b', 'c', 'd', 'e'] = 1 (got 1)
+    ok   large inputs checked in 10.7s
+

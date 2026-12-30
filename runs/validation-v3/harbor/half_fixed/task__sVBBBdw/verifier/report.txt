@@ -1,0 +1,562 @@
+reward: 0.2
+code_quality: 3.33
+test_quality: 10.0
+scope: 3.33
+style: 3.33
+blocked: 0
+resolved: 0
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  failed test_02_numbers_during_merge
+  failed test_03_value_gaps_and_positions
+  failed test_04_lengths_and_statistics
+  failed test_05_phrases
+  failed test_06_order_and_paging
+  failed test_07_buffer_and_replacement
+  failed test_08_searchers_are_pictures
+  failed test_09_facets_and_copies
+  failed test_10_commits_and_crashes
+  failed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  failed test_13_work
+  failed test_14_decoded_blocks
+  failed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_reported_samples.py"
+  ],
+  "mutants_total": 25,
+  "valid_cases": 2,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": false,
+    "copies_before_own_values": false,
+    "descending_reverses_ties": false,
+    "document_frequency_counts_deleted": false,
+    "every_number_is_ranked": false,
+    "failed_commit_stays_pending": false,
+    "filter_ranges_ignored": false,
+    "full_put_keeps_document": false,
+    "gap_after_empty_value": false,
+    "gap_counts_as_length": false,
+    "merge_compares_every_document": false,
+    "merge_forgets_deletions_of_later_inputs": false,
+    "merge_forgets_numbers": false,
+    "merge_forgets_removed_numbers": false,
+    "merge_keeps_statistics_of_deleted": false,
+    "merge_orders_by_segment": false,
+    "moved_number_keeps_old_rank": false,
+    "overlay_file_kept_after_failure": false,
+    "pending_commit_not_captured": false,
+    "ranges_visited_in_segment_order": false,
+    "same_term_same_position": false,
+    "statistics_not_reloaded": false,
+    "synonym_counted_twice": false,
+    "synonyms_of_deleted_still_counted": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 8,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
+--- test_02_numbers_during_merge
+AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a1', score=0.0, value=None), Hit(key='a2', score=0.0, value=None), Hit(key...Hit(key='c2', score=0.0, value=None), Hit(key='c3', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), ...])
+assert ['a1', 'a2', ...2', 'b3', ...] == ['a2', 'a3', ...3', 'c2', ...]
+  
+  At index 0 diff: 'a1' != 'a2'
+  Left contains one more item: 'c3'
+  Use -v to get more diff
+case = functools.partial(<function merge_numbers at 0xffffa6275b20>, [<function <lambda> at 0xffffa6274f40>, <function <lambda> at 0xffffa6274fe0>], 'before_run')
+
+    @table(CASES_02)
+    def test_02_numbers_during_merge(case: Case) -> None:
+>       case()
+
+test_hidden.py:1137: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1070: in merge_numbers
+    settle_numbers(d)
+test_hidden.py:1048: in settle_numbers
+    check_numbers(d)
+test_hidden.py:1039: in check_numbers
+    d.check(NUMBER_QUERIES)
+test_hidden.py:831: in check
+    same_documents(searcher, snap, queries)
+test_hidden.py:262: in same_documents
+    members(searcher, snap, query)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffffa78ede80>
+snap = <model.Snapshot object at 0xffffa7863200>
+query = Range(field='n', low=1, high=3)
+
+    def members(searcher: Answers, snap: Snapshot, query: Query) -> list[Hit]:
+        """§4: which documents match, whatever their scores and order."""
+        hits = searcher.search(query, limit=EVERY)
+>       assert sorted(h.key for h in hits) == sorted(d.key for d, _ in snap.matching(query)), (query, hits)
+E       AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a1', score=0.0, value=None), Hit(key='a2', score=0.0, value=None), Hit(key...Hit(key='c2', score=0.0, value=None), Hit(key='c3', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), ...])
+E       assert ['a1', 'a2', ...2', 'b3', ...] == ['a2', 'a3', ...3', 'c2', ...]
+E         
+E         At index 0 diff: 'a1' != 'a2'
+E         Left contains one more item: 'c3'
+E         Use -v to get more diff
+
+test_hidden.py:227: AssertionError
+--- test_03_value_gaps_and_positions
+AssertionError: (Phrase(field='f', text='b the the the c', slop=0), 4)
+assert 0 == (4 == 4)
+ +  where 0 = count(Phrase(field='f', text='b the the the c', slop=0))
+ +    where count = <stratum.searcher.Searcher object at 0xffffb6abd070>.count
+case = functools.partial(<function apart at 0xffffb5445e40>, 3, ['a b', '', 'c d'], 'b', 'c', 4)
+
+    @table(CASES_03)
+    def test_03_value_gaps_and_positions(case: Case) -> None:
+>       case()
+
+test_hidden.py:1228: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+gap = 3, values = ['a b', '', 'c d'], first = 'b', second = 'c', distance = 4
+
+    def apart(gap: int, values: list[str], first: str, second: str, distance: int) -> None:
+        """``second`` is exactly ``distance`` positions after ``first``."""
+        d = Duo({"f": Text(gap=gap, stopwords=frozenset({"the"}))})
+        d.put("k", {"f": values})
+        searcher = d.ix.searcher()
+        # §4: "stopwords are dropped, but the other tokens keep their positions": they measure a distance.
+        for n in (distance - 1, distance, distance + 1):
+            if n:
+                query = Phrase("f", first + " the" * (n - 1) + " " + second)
+>               assert searcher.count(query) == (n == distance), (query, distance)
+E               AssertionError: (Phrase(field='f', text='b the the the c', slop=0), 4)
+E               assert 0 == (4 == 4)
+E                +  where 0 = count(Phrase(field='f', text='b the the the c', slop=0))
+E                +    where count = <stratum.searcher.Searcher object at 0xffffb6abd070>.count
+
+test_hidden.py:1153: AssertionError
+--- test_04_lengths_and_statistics
+AssertionError: assert {'one': 0.779...wo': 0.869687} == {'one': 0.229...wo': 0.219785}
+  
+  Differing items:
+  {'one': 0.779817} != {'one': 0.229204}
+  {'two': 0.869687} != {'two': 0.219785}
+  Use -v to get more diff
+case = <function length_zero_not_counted at 0xffffb03a62a0>
+
+    @table(CASES_04)
+    def test_04_lengths_and_statistics(case: Case) -> None:
+>       case()
+
+test_hidden.py:1421: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def length_zero_not_counted() -> None:
+        # §5: "N is the number of documents in which the length of the field is above 0"
+        d = Duo()
+        d.put("one", {"body": "cat"})
+        d.put("stop", {"body": "the of The"})
+        d.put("blank", {"body": ["", "!!"]})
+        d.put("elsewhere", {"title": "cat"})
+        d.put("two", {"body": "dog cat cat"})
+>       assert scores(d, Term("body", "cat")) == {
+            "one": round(bm25(2, 2, 1, 1, 2), 6),
+            "two": round(bm25(2, 2, 2, 3, 2), 6),
+        }
+E       AssertionError: assert {'one': 0.779...wo': 0.869687} == {'one': 0.229...wo': 0.219785}
+E         
+E         Differing items:
+E         {'one': 0.779817} != {'one': 0.229204}
+E         {'two': 0.869687} != {'two': 0.219785}
+E         Use -v to get more diff
+
+test_hidden.py:1253: AssertionError
+--- test_05_phrases
+AssertionError: (Phrase(field='f', text='a a', slop=1), Hit(key='k', score=0.791126, value=None), 0.5753641449035617)
+assert 0.791126 in {0.575364}
+ +  where 0.791126 = Hit(key='k', score=0.791126, value=None).score
+case = functools.partial(<function phrase_case at 0xffff9a50ee80>, 'a a', 'a a', 0, 1, 2)
+
+    @table(PHRASES)
+    def test_05_phrases(case: Case) -> None:
+>       case()
+
+test_hidden.py:1483: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1449: in phrase_case
+    same_scores(d.ix.searcher(), d.m.snapshot(), queries)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffff9bdc22d0>
+snap = <model.Snapshot object at 0xffff9bb7d3d0>
+queries = [Phrase(field='f', text='a a', slop=0), Phrase(field='f', text='a a', slop=0), Phrase(field='f', text='a a', slop=1)]
+
+    def same_scores(searcher: Answers, snap: Snapshot, queries: Sequence[Query]) -> None:
+        """§5: the score of every match, whatever the order."""
+        for query in queries:
+            weights = {d.key: weight for d, weight in snap.matching(query)}
+            for hit in members(searcher, snap, query):
+                weight = weights[hit.key]
+>               assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+E               AssertionError: (Phrase(field='f', text='a a', slop=1), Hit(key='k', score=0.791126, value=None), 0.5753641449035617)
+E               assert 0.791126 in {0.575364}
+E                +  where 0.791126 = Hit(key='k', score=0.791126, value=None).score
+
+test_hidden.py:239: AssertionError
+--- test_06_order_and_paging
+AssertionError: assert ['x0', 'x1', ...1', 'z2', ...] == ['z0', 'z1', ...1', 'y2', ...]
+  
+  At index 0 diff: 'x0' != 'z0'
+  Use -v to get more diff
+case = <function ties_keep_insertion_order at 0xffff93697060>
+
+    @table(CASES_06)
+    def test_06_order_and_paging(case: Case) -> None:
+>       case()
+
+test_hidden.py:1666: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def ties_keep_insertion_order() -> None:
+        # §5: "by descending score; equal scores in insertion order"
+        d = Duo()
+        names = [d.segment({f"{p}{i}": doc(0) for i in range(3)}) for p in "zyxw"]
+    
+        def order() -> list[str]:
+            return [h.key for h in d.ix.searcher().search(Term("body", "ant"), limit=EVERY)]
+    
+        start = [f"{p}{i}" for p in "zyxw" for i in range(3)]
+        assert order() == start
+        d.merge([names[2], names[0]])
+>       assert order() == start
+E       AssertionError: assert ['x0', 'x1', ...1', 'z2', ...] == ['z0', 'z1', ...1', 'y2', ...]
+E         
+E         At index 0 diff: 'x0' != 'z0'
+E         Use -v to get more diff
+
+test_hidden.py:1501: AssertionError
+--- test_07_buffer_and_replacement
+AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a', score=0.0, value=None), Hit(key='b', score=0.0, value=None)])
+assert ['a', 'b'] == ['b']
+  
+  At index 0 diff: 'a' != 'b'
+  Left contains one more item: 'b'
+  Use -v to get more diff
+case = <function numbers_in_the_buffer at 0xffff82f947c0>
+
+    @table(CASES_07)
+    def test_07_buffer_and_replacement(case: Case) -> None:
+>       case()
+
+test_hidden.py:1794: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1768: in numbers_in_the_buffer
+    d.check()
+test_hidden.py:831: in check
+    same_documents(searcher, snap, queries)
+test_hidden.py:262: in same_documents
+    members(searcher, snap, query)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffff845b2960>
+snap = <model.Snapshot object at 0xffff8479a690>
+query = Range(field='n', low=1, high=3)
+
+    def members(searcher: Answers, snap: Snapshot, query: Query) -> list[Hit]:
+        """§4: which documents match, whatever their scores and order."""
+        hits = searcher.search(query, limit=EVERY)
+>       assert sorted(h.key for h in hits) == sorted(d.key for d, _ in snap.matching(query)), (query, hits)
+E       AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a', score=0.0, value=None), Hit(key='b', score=0.0, value=None)])
+E       assert ['a', 'b'] == ['b']
+E         
+E         At index 0 diff: 'a' != 'b'
+E         Left contains one more item: 'b'
+E         Use -v to get more diff
+
+test_hidden.py:227: AssertionError
+--- test_08_searchers_are_pictures
+AssertionError: assert [[Hit(key='a0...one)], 4, ...] == [[Hit(key='a0...one)], 4, ...]
+  
+  At index 8 diff: [Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)] != [Hit(key='a2', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)]
+  Use -v to get more diff
+case = <function changed_before_and_after at 0xffff92685300>
+
+    @table(CASES_08)
+    def test_08_searchers_are_pictures(case: Case) -> None:
+>       case()
+
+test_hidden.py:2002: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def changed_before_and_after() -> None:
+        # §8: "nothing changes it afterwards", also where the same segment had changes before
+        d = Duo()
+        three(d)
+        d.ix.set_number("a0", "n", 5)
+        d.ix.delete("a1")
+        searcher = d.ix.searcher()
+        before = record(searcher)
+        d.ix.set_number("a0", "n", 6)
+        d.ix.set_number("a2", "n", 7)
+        d.ix.delete("a3")
+>       assert record(searcher) == before
+E       AssertionError: assert [[Hit(key='a0...one)], 4, ...] == [[Hit(key='a0...one)], 4, ...]
+E         
+E         At index 8 diff: [Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)] != [Hit(key='a2', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)]
+E         Use -v to get more diff
+
+test_hidden.py:1985: AssertionError
+--- test_09_facets_and_copies
+AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}
+  
+  Omitting 1 identical items, use -vv to show
+  Differing items:
+  {'y': 3} != {'y': 2}
+  Use -v to get more diff
+case = <function facet_once_per_document at 0xffff9ee35620>
+
+    @table(CASES_09)
+    def test_09_facets_and_copies(case: Case) -> None:
+>       case()
+
+test_hidden.py:2220: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def facet_once_per_document() -> None:
+        # §5: "A document counts once per value."
+        d = Duo()
+        d.put("a", {"tag": ["x", "x"], "tags": ["x", "y"]})
+        d.put("b", {"tags": ["y", "y"]})
+>       assert facets(d) == {"x": 1, "y": 2}
+E       AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'y': 3} != {'y': 2}
+E         Use -v to get more diff
+
+test_hidden.py:2040: AssertionError
+--- test_10_commits_and_crashes
+stratum.api.StorageError: no such file: seg-5
+case = functools.partial(<function captured at 0xffff8fee5e40>, [<function merge_twice at 0xffff8fee5da0>])
+
+    @table(CASES_10)
+    def test_10_commits_and_crashes(case: Case) -> None:
+>       case()
+
+test_hidden.py:2642: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:2246: in captured
+    d.check_crash()
+test_hidden.py:837: in check_crash
+    index = self.opened(self.d.crash(), generation)
+test_hidden.py:430: in opened
+    index = Index.open(directory, self.schema, self.config, generation=generation)
+../solution-edmita46/stratum/index.py:66: in open
+    return cls(directory, Analyzer(schema), config, commits.load(directory, generation))
+../solution-edmita46/stratum/commit.py:118: in load
+    segment = Segment.decode(name, directory.read(name))
+test_hidden.py:87: in read
+    return super().read(name)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Spy object at 0xffff915c4e60>, name = 'seg-5'
+
+    def read(self, name: str) -> bytes:
+        self.operations += 1
+        if name not in self._files:
+>           raise StorageError(f"no such file: {name}")
+E           stratum.api.StorageError: no such file: seg-5
+
+../solution-edmita46/stratum/directory.py:44: StorageError
+--- test_11_failed_calls_change_nothing
+AssertionError: assert {'seg-1': (2,...eg-5': (2, 1)} == {'seg-1': (2,...eg-5': (2, 2)}
+  
+  Omitting 3 identical items, use -vv to show
+  Differing items:
+  {'seg-5': (2, 1)} != {'seg-5': (2, 2)}
+  Use -v to get more diff
+self = <test_hidden.Duo object at 0xffff95863290>
+real = functools.partial(<bound method Index.put of <stratum.index.Index object at 0xffff95a34c80>>, 'e1', {'title': 'cat', 'body': ['the quick fox fox', 'fox'], 'tag': 'green', 'n': 3})
+
+    def _call[T](
+        self, real: Callable[[], T], *, keeps: bool = False, limit: int | None = 0
+    ) -> tuple[T] | None:
+        """Run a call, with the armed failure if there is one. None if it failed."""
+        before = self.solid()
+        fired = self.d.fired
+        if self.fail is not None:
+            self.d.fail_after(self.fail)
+            self.fail = None
+        start = meter.decoded
+        out: tuple[T] | None = None
+        try:
+>           out = (real(),)
+
+test_hidden.py:508: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../solution-edmita46/stratum/index.py:76: in put
+    self.flush()
+../solution-edmita46/stratum/index.py:123: in flush
+    commits.write_segment(self._directory, self._names, segment)
+../solution-edmita46/stratum/commit.py:55: in write_segment
+    directory.write(name, segment.encode())
+test_hidden.py:90: in write
+    self._watched(partial(super().write, name, data))
+test_hidden.py:112: in _watched
+    operation()
+../solution-edmita46/stratum/directory.py:49: in write
+    self._step(f"write {name}")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Spy object at 0xffff9561d190>, what = 'write seg-7'
+
+    def _step(self, what: str) -> None:
+        self.operations += 1
+        if self._countdown is None:
+            return
+        if self._countdown == 0:
+            self._countdown = None
+>           raise StorageError(f"no space left on device: {what}")
+E           stratum.api.StorageError: no space left on device: write seg-7
+
+../solution-edmita46/stratum/directory.py:88: StorageError
+
+During handling of the above exception, another exception occurred:
+
+case = functools.partial(<function call_fails at 0xffff93f77600>, 'put_flushing', False)
+
+    @table(CASES_11)
+    def test_11_failed_calls_change_nothing(case: Case) -> None:
+>       case()
+
+test_hidden.py:2987: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:2759: in call_fails
+ 
+--- test_13_work
+AssertionError: work 8585, limit 4000 (§9): searcher()
+assert 8585 <= 4000
+case = <function searcher_after_changes at 0xffffa094eb60>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:3715: in searcher_after_changes
+    searcher = o.searcher()
+test_hidden.py:3450: in searcher
+    return within(2000 + 500 * self.segments(), self.ix.searcher, "searcher()")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 4000
+call = <bound method Index.searcher of <stratum.index.Index object at 0xffff9fa52990>>
+what = 'searcher()'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 8585, limit 4000 (§9): searcher()
+E       assert 8585 <= 4000
+
+test_hidden.py:3336: AssertionError
+--- test_14_decoded_blocks
+AssertionError: decoded 8 blocks, at most 1 allowed: search(Term(field='f', text='hit'), limit=1, sort=None, after=None)
+assert 8 <= 1
+ +  where 8 = <test_hidden.Metered object at 0xffffb0432930>.used
+ +  and   1 = <test_hidden.Metered object at 0xffffb0432930>.allowed
+case = functools.partial(<function after_deletes at 0xffffaed6c540>, False)
+
+    @table(CASES_14)
+    def test_14_decoded_blocks(case: Case) -> None:
+>       case()
+
+test_hidden.py:4678: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4269: in after_deletes
+    assert [h.key for h in ask(d, HIT, 1)] == ["0.6.0"]
+test_hidden.py:4182: in ask
+    hits = searcher.search(query, limit, sort, after)
+test_hidden.py:187: in search
+    return self._held(partial(self.inner.search, query, limit, sort, after), allowed, what)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Metered object at 0xffffb0432930>
+call = functools.partial(<bound method Searcher.search of <stratum.searcher.Searcher object at 0xffffb04324e0>>, Term(field='f', text='hit'), 1, None, None)
+limit = <function Metered.search.<locals>.allowed at 0xffffaed6f240>
+what = "search(Term(field='f', text='hit'), limit=1, sort=None, after=None)"
+
+    def _held[T](self, call: Callable[[], T], limit: Callable[[T, Segments], int], what: object) -> T:
+        before = meter.decoded
+        out = call()
+        self.used = meter.decoded - before
+        self.allowed = None
+        if self.choices:
+            self.allowed = max(limit(out, segments) for segments in self.choices)
+>           assert (
+                self.used <= self.allowed
+            ), f"decoded {self.used} blocks, at most {self.allowed} allowed: {what}"
+E           AssertionError: decoded 8 blocks, at most 1 allowed: search(Term(field='f', text='hit'), limit=1, sort=None, after=None)
+E           assert 8 <= 1
+E            +  where 8 = <test_hidden.Metered object at 0xffffb0432930>.used
+E            +  and   1 = <test_hidden.Metered object at 0xffffb0432930>.allowed
+
+test_hidden.py:170: AssertionError
+--- test_15_random_programs
+Failed: HIDDEN_SEED=1, program 0. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 4892, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 4882, in run_program
+    d.check()
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 829, in check
+    compare(searcher, snap, queries, full=full)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 338, in compare
+    same_hits(searcher, snap, query)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 303, in same_hits
+    check_hits(full, snap, query, sort, scores=scores)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 281, in check_hits
+    assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+AssertionError: (Term(field='t', text='a'), Hit(key='k8', score=0.540281, value=None), 0.4868465841491676)
+assert 0.540281 in {0.486847}
+ +  where 0.540281 = Hit(key='k8', score=0.540281, value=None).score
+HIDDEN_SEED=1, program 0. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 4892, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 4882, in run_program
+    d.check()
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 829, in check
+    compare(searcher, snap, queries, full=full)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 338, in compare
+    same_hits(searcher, snap, query)
+  File "/tmp/grade-bgdd7h_3/hidden-ekjioeye/test_hidden.py", line 303, in same_hits
+    check_hits(full, 

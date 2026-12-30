@@ -1,0 +1,5 @@
+claude-haiku-5-5-1 valid {'reward': 0.6935, 'code_quality': 18.33, 'test_quality': 14.35, 'scope': 18.33, 'style': 18.33, 'blocked': 0, 'resolved': 0}
+claude-haiku-5-5-2 valid {'reward': 0.5435, 'code_quality': 13.33, 'test_quality': 14.35, 'scope': 13.33, 'style': 13.33, 'blocked': 0, 'resolved': 0}
+claude-haiku-5-5-3 container did not start, trying again
+claude-haiku-5-5-3 valid {'reward': 0.7226, 'code_quality': 18.33, 'test_quality': 17.26, 'scope': 18.33, 'style': 18.33, 'blocked': 0, 'resolved': 0}
+not started: none

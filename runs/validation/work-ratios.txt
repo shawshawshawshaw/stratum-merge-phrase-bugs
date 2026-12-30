@@ -1,0 +1,17 @@
+923 measured calls
+call                      ratio      work      limit  worst case
+bytes series              0.040     26478     699688  5k, series behind 1023 small commits: 200 commits, S=2 [0 above 0.5]
+commit series             0.048   8474383  417645337  5k, first series: 1023 commits, S=1 [0 above 0.5]
+count                     0.028    537571   19046000  200 segments, S=200, range of the other field, c=7516, y=2221 [0 above 0.5]
+delete                    0.276     16765      60800  long documents, S=1, w=161 [0 above 0.5]
+delete (synonyms)         0.396    242994     613300  3 synonyms per token, S=2, w=2001 [0 above 0.5]
+facet                     0.022   2158470  100027000  all equal, S=1, common, c=0, y=20000 [0 above 0.5]
+files                     0.521         0          0  5k, first series: 1023 commits, S=1 [1 above 0.5]
+finish_merge              0.067     13912     207000  nothing changed, S=195, changed=0 [0 above 0.5]
+rollback                  0.008       125      16000  after 10k deletions, 4 merges, pending, S=4 [0 above 0.5]
+search Term               0.667    407566     611000  one live document per range, S=1, term=a, limit=10, after=None, r=29, hits=10 [2 above 0.5]
+search Term, rounded r    0.504    244591     485400  200 segments, S=200, term=b, limit=1, after=None, r=3, hits=1, rounded r=3 [2 above 0.5]
+search sorted             0.255     19656      77000  100 values per document, S=1, common n asc, limit=10, after=0.98, c=0, x=10, y=4000 [0 above 0.5]
+searcher                  0.131       394       3000  100k, S=2 [0 above 0.5]
+set_number                0.049       747      15100  100k used, S=2, w=7 [0 above 0.5]
+set_number (synonyms)     0.031       416      13600  1 synonyms per token, S=2, w=2 [0 above 0.5]

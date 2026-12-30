@@ -1,0 +1,76 @@
+{
+    "schema_version": 1,
+    "id": "d845d1fb-9ac3-4d27-99f4-0bebf86823ed",
+    "started_at": "2026-12-29T19:10:25.186000",
+    "updated_at": "2026-12-29T20:16:28.327730",
+    "finished_at": "2026-12-29T20:16:28.327730",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "host-cli__claude-opus-5-5__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "blocked": 0.0,
+                        "code_quality": 23.33,
+                        "resolved": 0.0,
+                        "reward": 0.7761,
+                        "scope": 9.33,
+                        "style": 23.33,
+                        "test_quality": 21.61
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.7761": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "code_quality": {
+                        "23.33": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "test_quality": {
+                        "21.61": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "scope": {
+                        "9.33": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "style": {
+                        "23.33": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "blocked": {
+                        "0": [
+                            "task__QGouPGz"
+                        ]
+                    },
+                    "resolved": {
+                        "0": [
+                            "task__QGouPGz"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

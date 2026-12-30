@@ -1,0 +1,4 @@
+gpt-6.1-sol-1 valid {'reward': 0.9563, 'code_quality': 25.0, 'test_quality': 20.62, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+gpt-6.1-sol-2 container did not start, trying again
+gpt-6.1-sol-2 valid {'reward': 0.9875, 'code_quality': 25.0, 'test_quality': 23.75, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+not started: ['gpt-6.1-sol']

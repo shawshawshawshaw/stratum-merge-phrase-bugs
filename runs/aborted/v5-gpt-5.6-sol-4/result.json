@@ -1,0 +1,80 @@
+{
+    "schema_version": 1,
+    "id": "c9437833-0dab-421a-90fb-f2bc1b09ea76",
+    "started_at": "2026-12-29T04:44:59.970974",
+    "updated_at": "2026-12-29T05:02:19.639474",
+    "finished_at": "2026-12-29T05:02:19.639474",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 1,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "host-cli__gpt-5.6-sol__adhoc": {
+                "n_trials": 1,
+                "n_errors": 1,
+                "metrics": [
+                    {
+                        "blocked": 0.0,
+                        "code_quality": 23.33,
+                        "resolved": 0.0,
+                        "reward": 0.6253,
+                        "scope": 23.33,
+                        "style": 15.87,
+                        "test_quality": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.6253": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "code_quality": {
+                        "23.33": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "test_quality": {
+                        "0.0": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "scope": {
+                        "23.33": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "style": {
+                        "15.87": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "blocked": {
+                        "0": [
+                            "task__TfHATfc"
+                        ]
+                    },
+                    "resolved": {
+                        "0": [
+                            "task__TfHATfc"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "RuntimeError": [
+                        "task__TfHATfc"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

@@ -1,0 +1,3338 @@
+"""Hidden tests of docs/CONTRACT.md. The number after each § is the section the expectation comes from.
+
+Every operation runs on the index and on the naive model in model.py, and the two are compared. Nothing
+here depends on file names, file counts, segment names or byte layouts.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import os
+import random
+import time
+import traceback
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import partial
+
+import pytest
+from model import Doc, Model, Snapshot, tokenize
+
+from stratum import Index, Merge, Searcher
+from stratum.api import (
+    Bool,
+    CommitError,
+    Config,
+    DocumentError,
+    Fields,
+    Hit,
+    Keyword,
+    MergeError,
+    Number,
+    Phrase,
+    Query,
+    QueryError,
+    Range,
+    Schema,
+    Sort,
+    StorageError,
+    StratumError,
+    Term,
+    Text,
+)
+from stratum.directory import Directory
+
+EVERY = 10**6
+PROGRAMS = 400  # of test_14, per seed; a fixed number, so that the verdict does not depend on the machine
+Case = Callable[[], None]
+
+
+def table(cases: Mapping[str, Case]) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize("case", list(cases.values()), ids=list(cases))
+
+
+class Spy(Directory):
+    """A Directory that counts reads and writes and can report after every operation."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+        self.mutations = 0
+        self.fired = 0
+        self.hook: Callable[[], None] | None = None
+
+    def read(self, name: str) -> bytes:
+        self.reads += 1
+        return super().read(name)
+
+    def write(self, name: str, data: bytes) -> None:
+        self._watched(partial(super().write, name, data))
+
+    def sync(self, names: Iterable[str]) -> None:
+        self._watched(partial(super().sync, list(names)))
+
+    def rename(self, old: str, new: str) -> None:
+        self._watched(partial(super().rename, old, new))
+
+    def delete(self, name: str) -> None:
+        super().delete(name)
+        if self.hook:
+            self.hook()
+
+    def crash(self) -> Spy:
+        plain = super().crash()
+        after = Spy()
+        after._files, after._durable = plain._files, plain._durable
+        return after
+
+    def _watched(self, operation: Callable[[], None]) -> None:
+        self.mutations += 1
+        try:
+            operation()
+        except StorageError as error:
+            if str(error).startswith("no space left"):
+                self.fired += 1
+            raise
+        finally:
+            if self.hook:
+                self.hook()
+
+
+# §3: a schema that has every feature at once.
+SCHEMA: Schema = {
+    "title": Text(copy_to=("all",)),
+    "body": Text(stopwords=frozenset({"the", "of"}), synonyms={"quick": ("fast",)}, copy_to=("all",)),
+    "tag": Keyword(copy_to=("all", "tags")),
+    "all": Text(gap=1),
+    "tags": Keyword(),
+    "n": Number(),
+    "m": Number(),
+}
+WORDS = ("ant", "bee", "cat", "dog", "eel", "fox")
+COLOURS = ("red", "blue", "green")
+
+
+def doc(i: int) -> dict[str, str | int | list[str]]:
+    fields: dict[str, str | int | list[str]] = {
+        "title": WORDS[i % 3],
+        "body": [f"the quick {WORDS[i % 6]} {WORDS[(i * 2 + 1) % 6]}", WORDS[(i // 2) % 6]],
+        "tag": COLOURS[i % 3],
+    }
+    if i % 5 != 4:
+        fields["n"] = i % 4
+    return fields
+
+
+# ---------------------------------------------------------------------------------------------------------
+# comparing a searcher with the model
+#
+# A defect should fail the tests of its topic only. The comparison that all tests share, same_documents,
+# looks at which documents there are and match. Scores, the order of ties and of sorts, sloppy and
+# repeated-word phrases, facets and copies are compared by the tests about them, and all by test_14.
+
+
+def members(searcher: Searcher, snap: Snapshot, query: Query) -> list[Hit]:
+    """§4: which documents match, whatever their scores and order."""
+    hits = searcher.search(query, limit=EVERY)
+    assert sorted(h.key for h in hits) == sorted(d.key for d, _ in snap.matching(query)), (query, hits)
+    # §5: "count(query) is the number of matching documents."
+    assert searcher.count(query) == len(hits), query
+    return hits
+
+
+def same_scores(searcher: Searcher, snap: Snapshot, queries: Sequence[Query]) -> None:
+    """§5: the score of every match, whatever the order."""
+    for query in queries:
+        weights = {d.key: weight for d, weight in snap.matching(query)}
+        for hit in members(searcher, snap, query):
+            weight = weights[hit.key]
+            assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+
+
+def plain_queries(snap: Snapshot) -> list[Query]:
+    """Bool(), ranges, and words as fields hold them: no phrases, synonyms or copy targets."""
+    queries: list[Query] = [Bool()]
+    targets = {t for spec in snap.schema.values() if not isinstance(spec, Number) for t in spec.copy_to}
+    for name, spec in snap.schema.items():
+        if isinstance(spec, Number):
+            queries += [Range(name, 1, 3), Range(name, None, 0)]
+        elif name not in targets:
+            values = [value for d in snap.docs for value in d.values.get(name, ())]
+            if isinstance(spec, Text):
+                words = {w for value in values for w in tokenize(value)} - spec.stopwords
+            else:
+                words = set(values)
+            queries += [Term(name, word) for word in (*sorted(words)[:6], "zzz")]
+    return queries
+
+
+def same_documents(searcher: Searcher, snap: Snapshot, queries: Sequence[Query] = ()) -> None:
+    """The comparison every test shares: documents, numbers, matches and counts."""
+    for query in [*plain_queries(snap), *queries]:
+        members(searcher, snap, query)
+    # §5: "get(key) is the document or None"
+    for key in [d.key for d in snap.docs] + ["no such key"]:
+        assert searcher.get(key) == snap.get(key), key
+
+
+def check_hits(
+    hits: Sequence[Hit], snap: Snapshot, query: Query, sort: Sort | None, *, scores: bool = True
+) -> None:
+    """§5: which documents, their scores and values, and the order of the full ranking.
+
+    Without ``scores`` the order is checked against the scores the ranking itself reports.
+    """
+    expected = {d.key: (at, weight, d) for at, (d, weight) in enumerate(snap.matching(query))}
+    assert sorted(h.key for h in hits) == sorted(expected), (query, sort, hits)
+    for hit in hits:
+        _, weight, found = expected[hit.key]
+        # §5: "The score of a document is round(weight, 6)"; differences below 1e-9 are not errors.
+        if scores:
+            assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+        assert hit.value == (None if sort is None else found.numbers.get(sort[0])), (query, sort, hit)
+
+    def rank(hit: Hit) -> tuple[bool, float, int]:
+        at = expected[hit.key][0]
+        if sort is None:
+            return (False, -hit.score, at)
+        if hit.value is None:
+            return (True, 0, at)
+        return (False, hit.value if sort[1] == "asc" else -hit.value, at)
+
+    assert list(hits) == sorted(hits, key=rank), (query, sort, hits)
+
+
+def same_hits(
+    searcher: Searcher, snap: Snapshot, query: Query, sort: Sort | None = None, *, scores: bool = True
+) -> None:
+    # §5: "search(query, limit, sort, after) returns the first limit hits of the full ranking"
+    for limit in (1, 3):
+        cut = searcher.search(query, limit=limit, sort=sort)
+        assert len(cut) == min(limit, len(snap.matching(query))), (query, sort, limit, cut)
+    full = searcher.search(query, limit=EVERY, sort=sort)
+    check_hits(full, snap, query, sort, scores=scores)
+    assert searcher.count(query) == len(full), query
+    for limit in (1, 3):
+        assert searcher.search(query, limit=limit, sort=sort) == full[:limit], (query, sort, limit)
+    # §5: "With after ... the result starts behind that hit."
+    for at in {0, len(full) // 2, len(full) - 1} if full else set():
+        got = searcher.search(query, limit=2, sort=sort, after=full[at])
+        assert got == full[at + 1 : at + 3], (query, sort, at)
+
+
+def battery(snap: Snapshot) -> list[Query]:
+    """Queries made from what the state holds."""
+    queries: list[Query] = [Bool()]
+    numbers = [name for name, spec in snap.schema.items() if isinstance(spec, Number)]
+    for name in numbers:
+        queries += [Range(name, 1, 3), Range(name, None, 0)]
+    for name, spec in snap.schema.items():
+        if isinstance(spec, Number):
+            continue
+        terms = sorted(snap.stats(name)[2])[:6]
+        queries += [Term(name, t) for t in (*terms, "zzz")]
+        plain = [t for t in terms if t.isalnum()][:3]
+        for a, b in itertools.pairwise(plain):
+            queries.append(Bool(should=(Term(name, a), Term(name, b))))
+            queries.append(Bool(must=(Term(name, a),), must_not=(Term(name, b),)))
+            ranged = tuple(Range(n, 0, 2) for n in numbers[:1])
+            queries.append(Bool(must=(Term(name, a),), should=(Term(name, b),), filter=ranged))
+            if isinstance(spec, Text):
+                queries += [Phrase(name, f"{a} {b}", slop) for slop in (0, 2, 101)]
+                queries.append(Phrase(name, f"{a} {a}", 1))
+    return queries
+
+
+def compare(searcher: Searcher, snap: Snapshot, queries: Sequence[Query] = (), *, full: bool = True) -> None:
+    for query in [*battery(snap), *queries] if full else queries:
+        same_hits(searcher, snap, query)
+    sorts: list[Sort] = []
+    for name, spec in snap.schema.items():
+        if isinstance(spec, Number):
+            sorts += [(name, "asc"), (name, "desc")]
+    for sort in sorts:
+        for query in (Bool(), *queries[:2]):
+            same_hits(searcher, snap, query, sort)
+    # §5: "get(key) is the document or None"
+    for key in [d.key for d in snap.docs] + ["no such key"]:
+        assert searcher.get(key) == snap.get(key), key
+    for name, spec in snap.schema.items():
+        if isinstance(spec, Keyword):
+            for query in (Bool(), *queries[:3]):
+                assert searcher.facet(name, query) == snap.facet(name, query), (name, query)
+
+
+def holds_state(index: Index, schema: Schema, docs: Sequence[Doc], *, thorough: bool = False) -> None:
+    """Everything stored; with ``thorough`` also the order and the scores."""
+    searcher, snap = index.searcher(), Snapshot(schema, docs)
+    if not thorough:
+        same_documents(searcher, snap)
+        return
+    assert [h.key for h in searcher.search(Bool(), limit=EVERY)] == [d.key for d in docs]
+    for d in docs:
+        assert searcher.get(d.key) == snap.get(d.key)
+    for name, spec in schema.items():
+        if not isinstance(spec, Number):
+            for term in sorted(snap.stats(name)[2])[:2]:
+                check_hits(searcher.search(Term(name, term), limit=EVERY), snap, Term(name, term), None)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# an index and its model, side by side
+
+
+@dataclass
+class Merging:
+    merge: Merge
+    names: list[str]
+    docs: int
+    open: bool = True
+    ran: bool = False
+
+
+class Duo:
+    def __init__(
+        self, schema: Schema = SCHEMA, config: Config | None = None, *, thorough: bool = False
+    ) -> None:
+        self.thorough = thorough  # compare order, scores, phrases and facets too
+        self.schema = schema
+        self.config = config or Config()
+        self.d = Spy()
+        self.ix = Index.create(self.d, schema, self.config)
+        self.m = Model(schema)
+        # §7: "Index.create makes the first one, of the empty state."
+        self.m.born(self.opened(self.d.crash()).hold())
+        self.merges: list[Merging] = []
+        self.loose = 0  # no more documents than this can be in the buffer
+        self.fail: int | None = None  # fail_after for the next call
+        self.dirty = False  # changed, flushed or merged since prepare_commit
+
+    def opened(self, directory: Directory, generation: int | None = None) -> Index:
+        return Index.open(directory, self.schema, self.config, generation=generation)
+
+    # segments
+
+    def segs(self) -> dict[str, tuple[int, int]]:
+        infos = self.ix.segments()
+        assert len({i.name for i in infos}) == len(infos), infos
+        assert all(0 <= i.live <= i.docs for i in infos), infos
+        return {i.name: (i.docs, i.live) for i in infos}
+
+    def merging(self) -> set[str]:
+        return {name for o in self.merges if o.open for name in o.names}
+
+    def lives(self) -> dict[str, int]:
+        return {name: s[1] for name, s in self.solid().items() if s[1]}
+
+    def solid(self) -> dict[str, tuple[int, int]]:
+        """§6: a segment without live documents outside open merges may disappear at any time."""
+        busy = self.merging()
+        return {name: s for name, s in self.segs().items() if s[1] or name in busy}
+
+    def live_segments(self) -> list[str]:
+        busy = self.merging()
+        return [name for name, s in self.segs().items() if s[1] and name not in busy]
+
+    def check_segments(self) -> None:
+        segs = self.segs()
+        live = sum(s[1] for s in segs.values())
+        # §6: live counts what still belongs to the index; only buffered documents are not in segments,
+        # and "a put when the buffer reaches buffer_docs documents" flushes, so the buffer holds fewer.
+        buffered = min(self.loose, self.config.buffer_docs - 1)
+        assert len(self.m.docs) - buffered <= live <= len(self.m.docs), (segs, len(self.m.docs))
+        assert self.merging() <= set(segs), (self.merging(), segs)
+
+    # calls
+
+    def _call[T](self, real: Callable[[], T], *, keeps: bool = False) -> tuple[T] | None:
+        """Run a call, with the armed failure if there is one. None if it failed."""
+        before = self.solid()
+        fired = self.d.fired
+        if self.fail is not None:
+            self.d.fail_after(self.fail)
+            self.fail = None
+        try:
+            return (real(),)
+        except StorageError:
+            assert self.d.fired > fired, "StorageError without a failing directory operation"
+            # §1: "A failed call changes nothing."
+            if not keeps:
+                assert self.solid() == before
+            return None
+        finally:
+            self.d.fail_after(None)
+
+    def raises(self, error: type[StratumError], real: Callable[[], object]) -> None:
+        before = self.solid()
+        self.fail = None
+        with pytest.raises(error):
+            real()
+        assert self.solid() == before
+
+    def _both[T](self, model: Callable[[], T], real: Callable[[], T]) -> bool:
+        m = self.m
+        saved = (list(m.docs), m.pending, m.last, set(m.held))
+        try:
+            expected = model()
+        except StratumError as error:
+            self.raises(type(error), real)
+            return False
+        out = self._call(real)
+        if out is None:
+            m.docs, m.pending, m.last, m.held = saved
+            return False
+        assert out[0] == expected
+        return True
+
+    def put(self, key: str, fields: Fields) -> bool:
+        if not self._both(partial(self.m.put, key, fields), partial(self.ix.put, key, fields)):
+            return False
+        self.loose += 1
+        self.dirty = True
+        self.check_segments()
+        return True
+
+    def set_number(self, key: str, name: str, value: int | None) -> bool:
+        found = self.m.find(key) is not None
+        ok = self._both(
+            partial(self.m.set_number, key, name, value), partial(self.ix.set_number, key, name, value)
+        )
+        self.dirty |= ok and found
+        return ok
+
+    def delete(self, key: str) -> bool:
+        found = self.m.find(key) is not None
+        ok = self._both(partial(self.m.delete, key), partial(self.ix.delete, key))
+        self.dirty |= ok and found
+        self.check_segments()
+        return ok
+
+    def delete_where(self, query: Query) -> bool:
+        ok = self._both(partial(self.m.delete_where, query), partial(self.ix.delete_where, query))
+        self.dirty |= ok
+        self.check_segments()
+        return ok
+
+    def flush(self) -> bool:
+        if self._call(self.ix.flush) is None:
+            return False
+        # §6: "flush() turns the buffer into a segment"
+        self.loose = 0
+        self.dirty = True
+        self.check_segments()
+        return True
+
+    def searcher(self) -> tuple[Searcher, Snapshot] | None:
+        out = self._call(self.ix.searcher)
+        if out is None:
+            return None
+        self.dirty = True
+        return out[0], self.m.snapshot()
+
+    def segment(self, docs: Mapping[str, Fields]) -> str:
+        """Put documents and flush them into a segment of their own."""
+        self.flush()
+        before = set(self.segs())
+        for key, fields in docs.items():
+            self.put(key, fields)
+        self.flush()
+        fresh = set(self.segs()) - before
+        assert len(fresh) == 1, fresh
+        return fresh.pop()
+
+    # merges
+
+    def begin(self, names: Sequence[str]) -> Merging | None:
+        segs, busy = self.segs(), self.merging()
+        call = partial(self.ix.begin_merge, list(names))
+        # §6: "MergeError is raised if a segment does not exist, is named twice or is in an open merge,
+        # or if names is empty."
+        if not names or len(set(names)) != len(names) or any(n not in segs or n in busy for n in names):
+            self.raises(MergeError, call)
+            return None
+        out = self._call(call)
+        if out is None:
+            return None
+        o = Merging(out[0], list(names), sum(segs[n][1] for n in names))
+        self.merges.append(o)
+        assert all(self.segs()[n][1] == segs[n][1] for n in names)
+        self.check_segments()
+        return o
+
+    def run(self, o: Merging) -> bool:
+        if not o.open or o.ran:
+            self.raises(MergeError, o.merge.run)
+            return False
+        before = self.lives()
+        if self._call(o.merge.run) is None:
+            return False
+        o.ran = True
+        assert self.lives() == before
+        return True
+
+    def finish(self, o: Merging) -> bool:
+        if not o.open or not o.ran:
+            self.raises(MergeError, partial(self.ix.finish_merge, o.merge))
+            return False
+        before = self.segs()
+        if self._call(partial(self.ix.finish_merge, o.merge)) is None:
+            return False
+        o.open = False
+        self.dirty = True
+        after = self.segs()
+        # §6: "replaces the segments by at most one new segment, with the live count that the old ones
+        # had together at this moment, and with no more docs than were live in them at begin_merge."
+        assert not set(o.names) & set(after)
+        fresh = [after[n] for n in set(after) - set(before)]
+        live = sum(before[n][1] for n in o.names)
+        assert len(fresh) <= 1 and sum(s[1] for s in fresh) == live, (before, after)
+        assert all(s[0] <= o.docs for s in fresh), (o.docs, fresh)
+        for name, s in before.items():
+            if name not in o.names and (s[1] or name in self.merging()):
+                assert after.get(name, (0, -1))[1] == s[1], (name, before, after)
+        self.check_segments()
+        return True
+
+    def abort(self, o: Merging) -> bool:
+        if not o.open:
+            self.raises(MergeError, partial(self.ix.abort_merge, o.merge))
+            return False
+        before = self.lives()
+        if self._call(partial(self.ix.abort_merge, o.merge)) is None:
+            return False
+        o.open = False
+        assert self.lives() == before
+        return True
+
+    def merge(self, names: Sequence[str]) -> None:
+        o = self.begin(names)
+        if o:
+            self.run(o)
+            self.finish(o)
+
+    def maybe_merge(self) -> bool:
+        busy = self.merging()
+        before = {n: s[1] for n, s in self.segs().items() if n in busy}
+        live = sum(s[1] for s in self.segs().values())
+        ok = self._call(self.ix.maybe_merge, keeps=True) is not None
+        self.dirty = True
+        after = self.segs()
+        assert {n: s[1] for n, s in after.items() if n in busy} == before
+        assert sum(s[1] for s in after.values()) == live
+        if ok:
+            # §6: "merges segments that are not in open merges until at most max_segments of those are left"
+            assert (
+                sum(1 for n, s in after.items() if s[1] and n not in busy) <= self.config.max_segments
+            ), after
+        else:
+            # It may keep completed merges, but it leaves none open: all other segments can be merged.
+            free = self.live_segments()
+            if free:
+                o = self.begin(free)
+                assert o
+                self.abort(o)
+        self.check_segments()
+        return ok
+
+    # commits
+
+    def prepare(self) -> bool:
+        ok = self._both(self.m.prepare, self.ix.prepare_commit)
+        if ok:
+            self.dirty = False
+        self.check_segments()
+        return ok
+
+    def _published(self, generation: int) -> None:
+        # §7: the generation "is greater than that of any commit in the directory", and the newest
+        # published one stays there until the next publish.
+        assert generation > max(self.m.commits), (generation, sorted(self.m.commits))
+        self.m.publish(generation)
+
+    def publish(self) -> bool:
+        if self.m.pending is None:
+            self.raises(CommitError, self.ix.publish)
+            return False
+        out = self._call(self.ix.publish)
+        if out is None:
+            return False
+        self._published(out[0])
+        return True
+
+    def commit(self) -> bool:
+        if self.m.pending is not None:
+            self.raises(CommitError, self.ix.commit)
+            return False
+        out = self._call(self.ix.commit)
+        if out is None:
+            return False
+        self.m.prepare()
+        self._published(out[0])
+        self.dirty = False
+        self.check_segments()
+        return True
+
+    def cancel(self) -> bool:
+        return self._both(self.m.cancel, self.ix.cancel_commit)
+
+    def rollback(self) -> bool:
+        if not self._both(self.m.rollback, self.ix.rollback):
+            return False
+        # §7: "It ends all open merges (they are then not open)"
+        for o in self.merges:
+            o.open = False
+        self.loose = len(self.m.docs)
+        self.dirty = True
+        self.check_segments()
+        return True
+
+    def hold(self) -> bool:
+        return self._both(self.m.hold, self.ix.hold)
+
+    def release(self, generation: int) -> bool:
+        return self._both(partial(self.m.release, generation), partial(self.ix.release, generation))
+
+    def reopen(self, generation: int | None = None, *, crash: bool = True) -> None:
+        """§7: without a generation, the one with the greatest generation in the directory."""
+        directory = self.d.crash() if crash else self.d
+        self.ix = self.opened(directory, generation)
+        self.d = directory
+        wanted = max(self.m.commits) if generation is None else generation
+        # §7: "it becomes the last commit of the new Index."
+        assert self.ix.hold() == wanted
+        self.ix.release(wanted)
+        self.m.reopen(wanted)
+        self.merges = []
+        self.loose = len(self.m.docs)
+
+    def check(self, queries: Sequence[Query] = (), *, full: bool = True) -> None:
+        self.fail = None
+        self.check_segments()
+        searcher = self.ix.searcher()
+        self.dirty = True
+        if self.thorough:
+            compare(searcher, self.m.snapshot(), queries, full=full)
+        else:
+            same_documents(searcher, self.m.snapshot(), queries)
+        self.check_segments()
+
+    def check_crash(self) -> None:
+        """§7: a crash leaves the last commit and all held ones, complete."""
+        for generation in {self.m.last, *self.m.held}:
+            index = self.opened(self.d.crash(), generation)
+            holds_state(index, self.schema, self.m.commits[generation], thorough=self.thorough)
+        # "Opening an older one does not remove the newer ones; the next publish does."
+        newest = max(self.m.commits)
+        index = self.opened(self.d.crash())
+        holds_state(index, self.schema, self.m.commits[newest], thorough=self.thorough)
+        assert index.hold() == newest
+
+    def check_files(self) -> None:
+        """§7 Files, right after a publish with no open merge and nothing changed since prepare_commit."""
+        assert not self.merging() and not self.dirty
+        wanted = {self.m.last, *self.m.held}
+        for generation in set(self.m.commits) - wanted:
+            # "commits that are neither the last one nor held are gone from the directory"
+            with pytest.raises(CommitError):
+                self.opened(self.d.crash(), generation)
+        names = self.d.names()
+        # A file that a crash would lose cannot be one that a commit needs.
+        assert names == self.d.crash().names()
+        for name in names:
+            # "every file in the directory is needed: without it, open fails with an error of api.py"
+            for generation in wanted:
+                copy = self.d.crash()
+                copy.delete(name)
+                try:
+                    self.opened(copy, generation)
+                except StratumError:
+                    break
+            else:
+                pytest.fail(f"a file that no commit needs is left: {name}")
+
+
+def three(d: Duo) -> tuple[str, str, str]:
+    """Three segments of four documents: a0-a3, b0-b3, c0-c3."""
+    a, b, c = (d.segment({f"{p}{i}": doc(at * 4 + i) for i in range(4)}) for at, p in enumerate("abc"))
+    return a, b, c
+
+
+def settle(d: Duo) -> None:
+    """One more merge over everything, with deletes while it is open (§6)."""
+    d.check()
+    o = d.begin(d.live_segments())
+    if o:
+        d.delete("b0")
+        d.run(o)
+        d.delete("b2")
+        d.put("late", doc(2))
+        d.finish(o)
+    d.check()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 01: deletes during a merge
+
+
+def act(d: Duo, steps: Sequence[Callable[[Duo], object]]) -> None:
+    for step in steps:
+        step(d)
+
+
+DELETES: dict[str, list[Callable[[Duo], object]]] = {
+    # §2: "delete(key) returns whether the key existed." (and one that does not)
+    "delete": [lambda d: d.delete("a1"), lambda d: d.delete("c3"), lambda d: d.delete("c3")],
+    # §1: "put for an existing key removes the old document and adds the new one at the end."
+    "replace": [lambda d: d.put("a2", doc(20)), lambda d: d.put("c0", doc(21))],
+    # §2: "delete_where(query) removes all documents that match" (it may flush, §6)
+    "delete_where": [lambda d: d.delete_where(Term("tag", "red"))],
+    # §6: "at most one new segment": none is needed when nothing is left.
+    "delete_all_merged": [partial(Duo.delete, key=f"{p}{i}") for p in "ac" for i in range(4)],
+    "delete_put_again": [lambda d: d.delete("a0"), lambda d: d.put("a0", doc(7))],
+    # §6: "Any other call may come between them": changes outside the merge.
+    "delete_elsewhere": [lambda d: d.delete("b1"), lambda d: d.delete("b2")],
+    "replace_twice": [
+        lambda d: d.put("a1", doc(22)),
+        lambda d: d.flush(),
+        lambda d: d.put("a1", doc(23)),
+    ],
+}
+
+
+def merge_with(steps: Sequence[Callable[[Duo], object]], moment: str) -> None:
+    d = Duo()
+    a, _, c = three(d)
+    # §6: segments that are not adjacent can be merged; §1: order stays that of the put calls.
+    o = d.begin([a, c])
+    assert o
+    if moment == "before_run":
+        act(d, steps)
+    d.run(o)
+    if moment == "after_run":
+        act(d, steps)
+    d.finish(o)
+    settle(d)
+
+
+def two_merges_reversed() -> None:
+    # §6: "any other call may come between them, including calls that belong to other merges"
+    d = Duo()
+    a, b, c = three(d)
+    e = d.segment({f"e{i}": doc(12 + i) for i in range(4)})
+    first, second = d.begin([a, c]), d.begin([e, b])
+    assert first and second
+    d.delete("a0")
+    d.run(second)
+    d.delete("e2")
+    d.put("b1", doc(30))
+    d.run(first)
+    d.delete_where(Term("tag", "blue"))
+    d.finish(second)
+    d.delete("c1")
+    d.finish(first)
+    settle(d)
+
+
+def merge_chain() -> None:
+    # §6: "any other call may come between them"; §1: nothing depends "on flushes, merges".
+    d = Duo()
+    a, b, c = three(d)
+    d.merge([c, a])
+    first = d.live_segments()
+    d.delete("a0")
+    o = d.begin(first)
+    assert o
+    d.delete("c0")
+    d.run(o)
+    d.delete("b0")
+    d.finish(o)
+    assert b not in d.segs()
+    settle(d)
+
+
+def abort_after_deletes() -> None:
+    # §6: "abort_merge(merge) ends it without a change."
+    d = Duo()
+    a, b, _ = three(d)
+    o = d.begin([a, b])
+    assert o
+    d.delete("a0")
+    d.run(o)
+    d.put("b0", doc(9))
+    d.abort(o)
+    d.merge([a, b])
+    settle(d)
+
+
+CASES_01: dict[str, Case] = {
+    f"{name}-{moment}": partial(merge_with, DELETES[name], moment)
+    for name, moment in (
+        ("delete", "before_run"),
+        ("delete", "after_run"),
+        ("replace", "before_run"),
+        ("replace", "after_run"),
+        ("delete_where", "before_run"),
+        ("delete_where", "after_run"),
+        ("delete_all_merged", "before_run"),
+        ("delete_all_merged", "after_run"),
+        ("delete_put_again", "before_run"),
+        ("delete_elsewhere", "after_run"),
+        ("replace_twice", "after_run"),
+    )
+} | {
+    "two_merges_reversed": two_merges_reversed,
+    "merge_chain": merge_chain,
+    "abort_after_deletes": abort_after_deletes,
+}
+
+
+@table(CASES_01)
+def test_01_deletes_during_merge(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 02: numbers during a merge
+
+NUMBERS: dict[str, list[Callable[[Duo], object]]] = {
+    # §2: "set_number(key, name, value) sets the number of a Number field"
+    "set_new": [lambda d: d.set_number("a1", "n", 50), lambda d: d.set_number("c2", "m", -3)],
+    # §2: "or removes it if value is None"
+    "set_none": [lambda d: d.set_number("a1", "n", None), lambda d: d.set_number("c2", "n", None)],
+    "set_where_none": [lambda d: d.set_number("c1", "n", 44), lambda d: d.set_number("a0", "m", 45)],
+    "set_again": [
+        lambda d: d.set_number("a1", "n", 7),
+        lambda d: d.set_number("a1", "n", None),
+        lambda d: d.set_number("a1", "n", 9),
+        lambda d: d.set_number("c0", "n", 0),
+    ],
+    # Interaction with deletes, the only three cases of this test that delete.
+    "set_then_delete": [lambda d: d.set_number("a2", "n", 40), lambda d: d.delete("a2")],
+    "set_then_replace": [lambda d: d.set_number("a2", "n", 40), lambda d: d.put("a2", doc(4))],
+    # §2/§4: delete_where sees the number as it is now.
+    "set_then_delete_where": [
+        lambda d: d.set_number("c1", "n", 42),
+        lambda d: d.set_number("b1", "n", 42),
+        lambda d: d.delete_where(Range("n", 42, 42)),
+    ],
+}
+NUMBER_QUERIES: list[Query] = [Range("n", 40, 50), Range("m", None, None), Range("n", 3, 1)]
+
+
+def check_numbers(d: Duo) -> None:
+    """§5: the numbers as get, Range and a sort value see them; the order of a sort is test_06's."""
+    d.check(NUMBER_QUERIES)
+    searcher, snap = d.ix.searcher(), d.m.snapshot()
+    for name in ("n", "m"):
+        hits = searcher.search(Bool(), limit=EVERY, sort=(name, "asc"))
+        assert {h.key: h.value for h in hits} == {d.key: d.numbers.get(name) for d in snap.docs}
+
+
+def settle_numbers(d: Duo) -> None:
+    """One more merge over everything, with numbers changing while it is open (§6)."""
+    check_numbers(d)
+    o = d.begin(d.live_segments())
+    if o:
+        d.set_number("b3", "n", 3)
+        d.run(o)
+        d.set_number("c2", "n", None)
+        d.finish(o)
+    check_numbers(d)
+
+
+def merge_numbers(steps: Sequence[Callable[[Duo], object]], moment: str) -> None:
+    d = Duo()
+    a, _, c = three(d)
+    o = d.begin([a, c])
+    assert o
+    if moment == "before_run":
+        act(d, steps)
+    d.run(o)
+    if moment == "after_run":
+        act(d, steps)
+    d.finish(o)
+    # §1: "Transparency": the merge shows nothing of where a number was while it ran.
+    settle_numbers(d)
+
+
+def numbers_through_chain() -> None:
+    # §1: results do not depend "on flushes, merges, commits or reopening".
+    d = Duo()
+    a, b, c = three(d)
+    d.set_number("c0", "n", 31)
+    d.merge([a, c])
+    d.commit()
+    d.set_number("c1", "n", 32)
+    o = d.begin(d.live_segments())
+    assert o
+    d.set_number("a0", "n", None)
+    d.run(o)
+    d.set_number("b0", "n", 33)
+    d.set_number("c1", "n", 34)
+    d.finish(o)
+    assert b not in d.segs()
+    settle_numbers(d)
+
+
+def numbers_abort() -> None:
+    # §6: "abort_merge(merge) ends it without a change."; the numbers set meanwhile stay.
+    d = Duo()
+    a, _, c = three(d)
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.set_number("a0", "n", 41)
+    d.abort(o)
+    d.set_number("c0", "n", 42)
+    d.merge([c, a])
+    settle_numbers(d)
+
+
+def numbers_on_buffered() -> None:
+    # §2: "It returns whether the key exists." Buffered documents exist.
+    d = Duo()
+    a, _, c = three(d)
+    o = d.begin([a, c])
+    assert o
+    d.put("new", doc(1))
+    d.set_number("new", "n", 51)
+    d.run(o)
+    d.put("newer", doc(2))
+    d.set_number("newer", "m", 52)
+    d.set_number("absent", "m", 52)
+    d.finish(o)
+    settle_numbers(d)
+
+
+CASES_02: dict[str, Case] = {
+    name: partial(merge_numbers, steps, "before_run" if name == "set_new" else "after_run")
+    for name, steps in NUMBERS.items()
+} | {
+    "set_none-before_run": partial(merge_numbers, NUMBERS["set_none"], "before_run"),
+    "set_where_none-before_run": partial(merge_numbers, NUMBERS["set_where_none"], "before_run"),
+    "set_again-before_run": partial(merge_numbers, NUMBERS["set_again"], "before_run"),
+    "aborted": numbers_abort,
+    "chain": numbers_through_chain,
+    "buffered": numbers_on_buffered,
+}
+
+
+@table(CASES_02)
+def test_02_numbers_during_merge(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 03: value gaps and positions
+
+
+def apart(gap: int, values: list[str], first: str, second: str, distance: int) -> None:
+    """``second`` is exactly ``distance`` positions after ``first``."""
+    d = Duo({"f": Text(gap=gap, stopwords=frozenset({"the"}))})
+    d.put("k", {"f": values})
+    searcher = d.ix.searcher()
+    # §4: "stopwords are dropped, but the other tokens keep their positions": they measure a distance.
+    for n in (distance - 1, distance, distance + 1):
+        if n:
+            query = Phrase("f", first + " the" * (n - 1) + " " + second)
+            assert searcher.count(query) == (n == distance), (query, distance)
+
+
+# §3: "The first token of a later value has the position of the last token before it, plus 1, plus the gap"
+DISTANCES: dict[str, tuple[int, list[str], str, str, int]] = {
+    "gap0": (0, ["a b", "c d"], "b", "c", 1),
+    "gap3": (3, ["a b", "c d"], "b", "c", 4),
+    "gap100": (100, ["a b", "c d"], "b", "c", 101),
+    # §3: "A value without tokens has no effect on positions."
+    "empty_value": (3, ["a b", "", "c d"], "b", "c", 4),
+    "punctuation_value": (3, ["a b", "--- !!", "_", "c d"], "b", "c", 4),
+    # §3: "Stopwords are tokens: they take positions, also at the start and the end of a value."
+    "stopword_only_value": (3, ["a", "the", "b"], "a", "b", 8),
+    "stopwords_around_gap": (2, ["a the the", "The b"], "a", "b", 6),
+    "inside_a_value": (0, ["a x y b"], "a", "b", 3),
+    "stopword_at_value_end": (0, ["a the", "b"], "a", "b", 2),
+    "first_value_empty": (3, ["", "a b", "c"], "b", "c", 4),
+}
+
+
+def phrased(values: list[str], phrase: str, matches: bool) -> None:
+    d = Duo({"f": Text(stopwords=frozenset({"the"}))})
+    d.put("k", {"f": values})
+    assert d.ix.searcher().count(Phrase("f", phrase)) == matches
+
+
+def copied(schema: Schema, fields: Fields, yes: Sequence[Query], no: Sequence[Query] = ()) -> None:
+    d = Duo(schema)
+    d.put("k", fields)
+    d.put("other", {name: "x y" for name, spec in schema.items() if not isinstance(spec, Number)})
+    searcher = d.ix.searcher()
+    for query in yes:
+        assert "k" in [h.key for h in searcher.search(query)], query
+    for query in no:
+        assert "k" not in [h.key for h in searcher.search(query)], query
+    d.check([*yes, *no])
+
+
+TOKENS_03: dict[str, Case] = {
+    # §3: "each run, after str.lower(), is a token": runs are found before lowering, no case folding.
+    "unicode": partial(
+        copied,
+        {"t": Text()},
+        {"t": "\u0130x a_b \u00bd STRASSE stra\u00dfe Ab12"},
+        [
+            Term("t", "\u0130x".lower()),
+            Phrase("t", "a b"),
+            Term("t", "\u00bd"),
+            Term("t", "strasse"),
+            Term("t", "stra\u00dfe"),
+            Term("t", "ab12"),
+        ],
+        [Term("t", "x"), Term("t", "i"), Term("t", "a_b"), Term("t", "Ab12")],
+    ),
+    # §3: "A value of a Keyword field is one token, exactly as it is, even if it is empty."
+    "empty_keyword": partial(
+        copied,
+        {"k": Keyword()},
+        {"k": ["", "X y"]},
+        [Term("k", ""), Phrase("k", ""), Term("k", "X y"), Phrase("k", "X y")],
+        [Term("k", "x y"), Term("k", "X")],
+    ),
+}
+
+CASES_03: dict[str, Case] = {k: partial(apart, *v) for k, v in DISTANCES.items()}
+CASES_03 |= TOKENS_03
+# §4: "stopwords are dropped, but the other tokens keep their positions."
+CASES_03 |= {
+    "stopword_first_in_query": partial(phrased, ["a b"], "the a b", True),
+    "stopword_hole_missing": partial(phrased, ["a b"], "a the b", False),
+}
+
+
+@table(CASES_03)
+def test_03_value_gaps_and_positions(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 04: lengths and statistics
+
+
+def bm25(n: int, df: int, f: int, length: float, average: float) -> float:
+    """§5, the two formulas."""
+    idf = math.log(1 + (n - df + 0.5) / (df + 0.5))
+    return idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * length / average))
+
+
+def scores(d: Duo, query: Query) -> dict[str, float]:
+    return {h.key: h.score for h in d.ix.searcher().search(query, limit=EVERY)}
+
+
+def length_zero_not_counted() -> None:
+    # §5: "N is the number of documents in which the length of the field is above 0"
+    d = Duo()
+    d.put("one", {"body": "cat"})
+    d.put("stop", {"body": "the of The"})
+    d.put("blank", {"body": ["", "!!"]})
+    d.put("elsewhere", {"title": "cat"})
+    d.put("two", {"body": "dog cat cat"})
+    assert scores(d, Term("body", "cat")) == {
+        "one": round(bm25(2, 2, 1, 1, 2), 6),
+        "two": round(bm25(2, 2, 2, 3, 2), 6),
+    }
+    d.check()
+
+
+def stopwords_and_gaps_add_no_length() -> None:
+    # §3: "Gaps and stopwords do not count"
+    d = Duo()
+    d.put("a", {"body": ["the cat of the", "the dog"]})
+    d.put("b", {"body": "cat"})
+    assert scores(d, Term("body", "cat"))["a"] == round(bm25(2, 2, 1, 2, 1.5), 6)
+    d.check()
+
+
+def synonyms_add_no_length() -> None:
+    # §3: "a position counts once however many terms are there" and "A term ... cannot be there twice."
+    d = Duo({"t": Text(synonyms={"a": ("b", "a", "b")})})
+    d.put("k", {"t": "a a"})
+    d.put("other", {"t": "c"})
+    for term in "ab":
+        assert scores(d, Term("t", term)) == {"k": round(bm25(2, 1, 2, 2, 1.5), 6)}
+    d.check()
+
+
+def synonyms_as_they_are() -> None:
+    # §3: synonyms are not checked against the stopwords "and not expanded again"
+    schema = {"t": Text(stopwords=frozenset({"the"}), synonyms={"x": ("the", "Y z"), "y z": ("w",)})}
+    d = Duo(schema)
+    d.put("k", {"t": "x the"})
+    d.put("other", {"t": "q"})
+    assert scores(d, Term("t", "the")) == {"k": round(bm25(2, 1, 1, 1, 1), 6)}
+    assert scores(d, Term("t", "Y z")) == scores(d, Term("t", "x"))
+    assert not scores(d, Term("t", "w")) and not scores(d, Term("t", "y z"))
+    d.check([Term("t", "the"), Term("t", "Y z"), Term("t", "w")])
+
+
+def keyword_lengths() -> None:
+    # §3: "For Keyword fields the gap is 0." Equal values are at different positions.
+    d = Duo({"k": Keyword()})
+    d.put("a", {"k": ["v", "v", ""]})
+    d.put("b", {"k": "w"})
+    assert scores(d, Term("k", "v")) == {"a": round(bm25(2, 1, 2, 3, 2), 6)}
+    assert scores(d, Term("k", "")) == {"a": round(bm25(2, 1, 1, 3, 2), 6)}
+    d.check([Term("k", "")])
+
+
+def only_the_sum_is_rounded() -> None:
+    # §5: "Only the score is rounded." Find sizes where rounding the parts gives another sum.
+    def parts(filler: int) -> tuple[float, float]:
+        average = (filler + 2 + 1) / 2
+        return bm25(2, 1, 1, filler + 2, average), bm25(2, 2, 1, filler + 2, average)
+
+    filler = next(
+        i
+        for i in range(1, 500)
+        if round(sum(parts(i)), 6) != round(round(parts(i)[0], 6) + round(parts(i)[1], 6), 6)
+    )
+    d = Duo()
+    d.put("a", {"body": "u v" + " w" * filler})
+    d.put("b", {"body": "v"})
+    u, v = Term("body", "u"), Term("body", "v")
+    for query in (Bool(must=(u,), should=(v,)), Bool(should=(v, u)), Bool(must=(u, v))):
+        assert scores(d, query)["a"] == round(sum(parts(filler)), 6), query
+    d.check()
+
+
+def bool_weights() -> None:
+    # §5: "Bool: the sum of the weights of the matching queries in must and should."
+    d = Duo()
+    three(d)
+    cat, dog, red = Term("body", "cat"), Term("body", "dog"), Term("tag", "red")
+    queries: list[Query] = [
+        Bool(should=(cat, cat, dog)),
+        Bool(must=(cat, cat)),
+        Bool(filter=(cat,)),
+        Bool(filter=(red,), should=(cat, dog)),
+        Bool(must_not=(cat,)),
+        Bool(must_not=(cat,), should=(dog,)),
+        Bool(must=(Bool(should=(cat, dog)),), should=(Bool(must=(red,), filter=(cat,)),)),
+        Bool(should=(Bool(),)),
+        Bool(should=(Range("n", 0, 1), cat)),
+        Bool(should=(Term("body", "zzz"),)),
+        Bool(must=(red,), should=(Term("body", "zzz"),)),
+    ]
+    same_scores(d.ix.searcher(), d.m.snapshot(), queries)
+
+
+def numbers_change_no_score() -> None:
+    # §5: weights depend on terms and lengths only; a Number is no part of them.
+    d = Duo()
+    three(d)
+    query = Bool(should=(Term("body", "cat"), Term("title", "ant")))
+    before = scores(d, query)
+    for key in ("a0", "b1", "c2"):
+        d.set_number(key, "n", 99)
+    assert scores(d, query) == before
+    d.check([query])
+
+
+HISTORIES: dict[str, list[Callable[[Duo], object]]] = {
+    # §1: "A removed document leaves no trace." Long documents with rare and common terms go away.
+    "deleted": [
+        partial(Duo.put, key="x1", fields={"body": "cat " * 40 + "rare", "tag": "red", "n": 1}),
+        partial(Duo.put, key="x2", fields={"body": "gnu dog " * 9, "title": "ant yak"}),
+        lambda d: d.flush(),
+        lambda d: d.delete("x1"),
+        lambda d: d.delete("x2"),
+    ],
+    "replaced": [
+        partial(Duo.put, key="b1", fields={"body": "cat " * 30, "tag": "rare", "n": 77}),
+        lambda d: d.flush(),
+        lambda d: d.put("b1", doc(5)),
+        lambda d: d.put("b2", {"body": "cat " * 30}),
+        lambda d: d.put("b2", {}),
+    ],
+    "deleted_where": [
+        lambda d: d.delete_where(Term("tag", "blue")),
+        lambda d: d.delete_where(Term("body", "dog")),
+    ],
+}
+
+
+def no_trace(history: str, stage: str) -> None:
+    d = Duo()
+    three(d)
+    act(d, HISTORIES[history])
+    queries: list[Query] = [
+        Term("body", "rare"),
+        Term("tag", "rare"),
+        Term("body", "gnu"),
+        Bool(should=(Term("body", "cat"), Term("title", "yak"), Term("body", "fox"))),
+    ]
+    if stage == "flushed":
+        d.flush()
+    if stage in ("merged", "reopened"):
+        d.flush()
+        d.merge(d.live_segments())
+    if stage == "reopened":
+        d.commit()
+        d.reopen()
+    d.check()
+    same_scores(d.ix.searcher(), d.m.snapshot(), queries)
+
+
+CASES_04: dict[str, Case] = {
+    "length_zero_not_counted": length_zero_not_counted,
+    "stopwords_and_gaps": stopwords_and_gaps_add_no_length,
+    "synonyms_no_length": synonyms_add_no_length,
+    "synonyms_as_they_are": synonyms_as_they_are,
+    "keyword_lengths": keyword_lengths,
+    "only_the_sum_is_rounded": only_the_sum_is_rounded,
+    "bool_weights": bool_weights,
+    "numbers_change_no_score": numbers_change_no_score,
+} | {
+    f"{history}-{stage}": partial(no_trace, history, stage)
+    for history, stage in (
+        ("deleted", "merged"),
+        ("replaced", "buffer"),
+        ("replaced", "reopened"),
+        ("deleted_where", "flushed"),
+    )
+}
+
+
+@table(CASES_04)
+def test_04_lengths_and_statistics(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 05: phrases
+
+PHRASE_SCHEMA: Schema = {
+    "f": Text(
+        stopwords=frozenset({"the"}),
+        synonyms={"big": ("large",), "ny": ("New York",), "x": ("the",)},
+    ),
+    "k": Keyword(),
+}
+
+
+def phrase_case(value: str | list[str], phrase: str, slop: int, f: int, terms: int, name: str = "f") -> None:
+    """``f`` is the phrase frequency of §5, ``terms`` the number of phrase terms; one document."""
+    d = Duo(PHRASE_SCHEMA)
+    d.put("k", {name: value})
+    hits = d.ix.searcher().search(Phrase(name, phrase, slop))
+    if f:
+        # With one document: idf = ln(4/3) for every phrase term and L = A.
+        score = round(terms * math.log(4 / 3) * 2.2 * f / (f + 1.2), 6)
+        assert [(h.key, h.score) for h in hits] == [("k", score)]
+    else:
+        assert not hits
+    # One less and one more slop must agree with the model too.
+    queries = [Phrase(name, phrase, x) for x in (max(slop - 1, 0), slop, slop + 1)]
+    same_scores(d.ix.searcher(), d.m.snapshot(), queries)
+
+
+# §4: "The placement fits if its largest shift minus its smallest shift is at most slop."
+# §5: f "is the number of different values that the smallest shift takes over all placements that fit."
+PHRASES: dict[str, Case] = {
+    # §4: "Two phrase terms that are the same term must get different positions."
+    "same_term_exact": partial(phrase_case, "a a", "a a", 0, 1, 2),
+    "same_term_either_way": partial(phrase_case, "a a", "a a", 2, 2, 2),
+    "same_term_one_position": partial(phrase_case, "a", "a a", 5, 0, 2),
+    "same_term_run": partial(phrase_case, "a a a", "a a", 0, 2, 2),
+    "mixed_repeat": partial(phrase_case, "a b a", "a a b", 2, 1, 3),
+    # A swap needs slop 2.
+    "swapped": partial(phrase_case, "b a", "a b", 2, 1, 2),
+    "reversed_three": partial(phrase_case, "c b a", "a b c", 4, 1, 3),
+    "twice_sloppy": partial(phrase_case, "a b a b", "a b", 2, 2, 2),
+    "distance": partial(phrase_case, "a x x b", "a b", 2, 1, 2),
+    # §3/§4: the document has synonyms; the text of the phrase "is analysed ... without synonyms".
+    "synonym_in_document": partial(phrase_case, "big house", "large house", 0, 1, 2),
+    "synonym_not_in_query": partial(phrase_case, "large house", "big house", 0, 0, 2),
+    # Different terms may share a position.
+    "synonym_same_position": partial(phrase_case, "big", "big large", 1, 1, 2),
+    "synonym_twice_one_position": partial(phrase_case, "big", "large large", 3, 0, 2),
+    "synonym_is_one_term": partial(phrase_case, "ny", "new york", 5, 0, 2),
+    # §4: "stopwords are dropped"; "If there are none, nothing matches."
+    "only_stopwords": partial(phrase_case, "the cat", "the", 3, 0, 0),
+    "punctuation_and_case": partial(phrase_case, "a b c", "A-B, c!", 0, 1, 3),
+    # §4: "The field is Text or Keyword"; the text of a keyword phrase is one token, as it is.
+    "keyword": partial(phrase_case, ["A b", "c", "A b"], "A b", 0, 2, 1, "k"),
+}
+
+
+@table(PHRASES)
+def test_05_phrases(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 06: order and paging
+
+
+def ties_keep_insertion_order() -> None:
+    # §5: "by descending score; equal scores in insertion order"
+    d = Duo()
+    names = [d.segment({f"{p}{i}": doc(0) for i in range(3)}) for p in "zyxw"]
+
+    def order() -> list[str]:
+        return [h.key for h in d.ix.searcher().search(Term("body", "ant"), limit=EVERY)]
+
+    start = [f"{p}{i}" for p in "zyxw" for i in range(3)]
+    assert order() == start
+    d.merge([names[2], names[0]])
+    assert order() == start
+    d.merge(d.live_segments()[::-1])
+    assert order() == start
+    # §1: set_number "does not move a document"; a put for an existing key adds it at the end.
+    d.set_number("z1", "n", 3)
+    assert order() == start
+    d.put("z0", doc(0))
+    assert order() == start[1:] + ["z0"]
+    d.commit()
+    d.reopen()
+    assert order() == start[1:] + ["z0"]
+    d.check()
+
+
+def walk(searcher: Searcher, query: Query, sort: Sort | None, limit: int) -> list[Hit]:
+    hits = searcher.search(query, limit=limit, sort=sort)
+    while hits:
+        more = searcher.search(query, limit=limit, sort=sort, after=hits[-1])
+        assert len(more) <= limit
+        if not more:
+            break
+        hits += more
+        assert len(hits) <= 1000
+    return hits
+
+
+def paging(sort: Sort | None) -> None:
+    # §5: "With after, a hit of the same ranking from the same searcher, the result starts behind that hit."
+    d = Duo()
+    for p in range(4):
+        d.segment({f"{p}-{i}": doc(p * 3 + i) for i in range(6)})
+    d.set_number("2-0", "n", None)
+    d.put("tail", doc(3))
+    searcher, snap = d.ix.searcher(), d.m.snapshot()
+    for query in (Bool(), Term("body", "cat"), Bool(should=(Term("body", "ant"), Term("title", "bee")))):
+        full = searcher.search(query, limit=EVERY, sort=sort)
+        check_hits(full, snap, query, sort, scores=False)
+        for limit in (1, 2, 5, 7):
+            assert walk(searcher, query, sort, limit) == full, (query, limit)
+
+
+def numbers_sorted() -> None:
+    # §5: "documents without a number last in both directions; equal ones in insertion order in both"
+    d = Duo()
+    values: list[int | None] = [5, None, -(2**63), 5, 2**63 - 1, None, 0, -1, 0]
+    for i, value in enumerate(values):
+        d.put(f"k{i}", {"tag": "t"} if value is None else {"tag": "t", "n": value})
+        if i % 3 == 2:
+            d.flush()
+    expected = {
+        "asc": ["k2", "k7", "k6", "k8", "k0", "k3", "k4", "k1", "k5"],
+        "desc": ["k4", "k0", "k3", "k6", "k8", "k7", "k2", "k1", "k5"],
+    }
+
+    def check() -> None:
+        searcher = d.ix.searcher()
+        for direction, keys in (("asc", expected["asc"]), ("desc", expected["desc"])):
+            sort: Sort = ("n", "asc" if direction == "asc" else "desc")
+            assert [h.key for h in walk(searcher, Bool(), sort, 2)] == keys
+            same_hits(searcher, d.m.snapshot(), Term("tag", "t"), sort, scores=False)
+
+    check()
+    d.commit()
+    d.reopen()
+    check()
+
+
+def range_bounds() -> None:
+    # §4: "low <= number <= high. None means no limit."
+    d = Duo()
+    for i in range(8):
+        d.put(f"k{i}", {"n": i - 4, "m": 10**18 * (i % 3 - 1)} if i != 3 else {})
+    d.flush()
+    d.check(
+        [
+            Range("n"),
+            Range("n", -2, None),
+            Range("n", None, -2),
+            Range("n", 1, 1),
+            Range("n", 2, 1),
+            Range("m", 10**18, 10**18),
+            Range("m", -(10**18), 0),
+        ]
+    )
+
+
+def rounding_ties() -> None:
+    # §5: equal scores are those equal after round(weight, 6), and they stay in insertion order.
+    d = Duo({"f": Text()}, Config(buffer_docs=1000))
+    d.segment({f"s{i}": {"f": "hit"} for i in range(200)})
+    d.segment({"longer": {"f": "hit" + " pad" * 3000}})
+    d.segment({"shorter": {"f": "hit" + " pad" * 2999}})
+    query = Term("f", "hit")
+    snap = d.m.snapshot()
+    weights = {found.key: w for found, w in snap.matching(query)}
+    assert weights["shorter"] - weights["longer"] > 1e-9
+    assert round(weights["shorter"], 6) == round(weights["longer"], 6)
+    searcher = d.ix.searcher()
+    ranking = searcher.search(query, limit=EVERY)
+    check_hits(ranking, snap, query, None)
+    assert [h.key for h in ranking[-2:]] == ["longer", "shorter"]
+    assert searcher.search(query, limit=201) == ranking[:201]
+    assert searcher.search(query, limit=1, after=ranking[200]) == ranking[201:]
+
+
+def uneven_segments(seed: int) -> None:
+    # §1: results do not depend "on how documents are spread over the buffer and segments": the average
+    # length of a segment is far from that of the index, and the best document hides among long ones.
+    rng = random.Random(seed)
+    d = Duo({"f": Text(), "n": Number()})
+    for part, size in enumerate((1, 40, 3, 90, 8)):
+        d.segment(
+            {
+                f"{part}-{i}": {
+                    "f": " ".join(
+                        ["p"] * rng.randint(0, 6)
+                        + ["q"] * (rng.random() < 0.3) * rng.randint(1, 4)
+                        + ["w"] * rng.randint(0, size)
+                        + ["r"] * (rng.random() < 0.05)
+                    )
+                }
+                for i in range(12)
+            }
+        )
+    p, q, r = Term("f", "p"), Term("f", "q"), Term("f", "r")
+    queries: list[Query] = [
+        p,
+        q,
+        r,
+        Bool(should=(p, q)),
+        Bool(should=(r, p, q)),
+        Bool(must=(p,), should=(r,)),
+        Bool(must=(p, q)),
+        Phrase("f", "p q"),
+    ]
+
+    def check() -> None:
+        searcher, snap = d.ix.searcher(), d.m.snapshot()
+        for query in queries:
+            # §5: a limit cuts the full ranking; how right its scores are is test_04's matter.
+            full = searcher.search(query, limit=EVERY)
+            for limit in (1, 2, 5):
+                got = searcher.search(query, limit=limit)
+                assert got == full[:limit], (query, limit, got, full[:limit])
+            same_hits(searcher, snap, query, scores=False)
+
+    check()
+    d.merge(d.live_segments()[::2])
+    check()
+
+
+CASES_06: dict[str, Case] = {
+    "ties": ties_keep_insertion_order,
+    "paging_by_score": partial(paging, None),
+    "paging_asc": partial(paging, ("n", "asc")),
+    "paging_desc": partial(paging, ("n", "desc")),
+    "numbers_sorted": numbers_sorted,
+    "range_bounds": range_bounds,
+    "rounding_ties": rounding_ties,
+}
+CASES_06 |= {f"uneven_segments_{seed}": partial(uneven_segments, seed) for seed in range(3)}
+
+
+@table(CASES_06)
+def test_06_order_and_paging(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 07: buffer and replacement
+
+BUFFERED: dict[str, list[Callable[[Duo], object]]] = {
+    # §1: "An index holds at most one document per key."
+    "replace_in_buffer": [
+        lambda d: d.put("a", doc(1)),
+        lambda d: d.put("b", doc(2)),
+        lambda d: d.put("a", doc(3)),
+        lambda d: d.put("a", doc(4)),
+    ],
+    "replace_flushed": [
+        lambda d: d.put("a", doc(1)),
+        lambda d: d.put("b", doc(2)),
+        lambda d: d.flush(),
+        lambda d: d.put("a", doc(3)),
+        lambda d: d.flush(),
+        lambda d: d.put("b", doc(4)),
+    ],
+    "delete_and_put": [
+        lambda d: d.put("a", doc(1)),
+        lambda d: d.delete("a"),
+        lambda d: d.put("a", doc(2)),
+        lambda d: d.put("b", doc(3)),
+        lambda d: d.delete("b"),
+        lambda d: d.flush(),
+        lambda d: d.delete("b"),
+        lambda d: d.put("b", doc(5)),
+    ],
+    # §2: delete_where removes all matching documents, buffered ones too.
+    "delete_where": [
+        lambda d: d.put("a", doc(0)),
+        lambda d: d.put("b", doc(1)),
+        lambda d: d.flush(),
+        lambda d: d.put("c", doc(0)),
+        lambda d: d.put("a", doc(1)),
+        lambda d: d.delete_where(Term("tag", "red")),
+        lambda d: d.delete_where(Term("tag", "red")),
+    ],
+}
+
+
+def buffered(script: str, buffer_docs: int) -> None:
+    d = Duo(config=Config(buffer_docs=buffer_docs))
+    for step in BUFFERED[script]:
+        step(d)
+        d.check_segments()
+    d.check()
+    d.flush()
+    d.check()
+
+
+def put_flushes_at_the_limit(buffer_docs: int) -> None:
+    # §6: "so does a put when the buffer reaches buffer_docs documents"
+    d = Duo(config=Config(buffer_docs=buffer_docs))
+    for n in range(1, 3 * buffer_docs + 3):
+        d.put(f"k{n}", doc(n))
+        assert sum(s[1] for s in d.segs().values()) >= n - n % buffer_docs, n
+    d.check()
+
+
+def buffer_is_lost() -> None:
+    # §7: a crash leaves commits only, and rollback "returns to the state of the last commit".
+    d = Duo()
+    d.put("kept", doc(1))
+    d.commit()
+    d.put("lost", doc(2))
+    d.put("kept", doc(3))
+    d.check_crash()
+    d.rollback()
+    d.check()
+    d.put("lost", doc(4))
+    d.delete("kept")
+    d.reopen()
+    d.check()
+
+
+def odd_documents() -> None:
+    # §5: "Fields without a value are left out."; "a value may be the empty string"
+    d = Duo(config=Config(buffer_docs=2))
+    d.put("", {})
+    d.put("\u00e9 \u4e2d", {"title": [], "tag": "", "body": [""]})
+    d.put("only number", {"n": 0})
+    d.put("list", {"title": ["b", "a", "b"], "tag": ["z", "z"]})
+    d.check([Term("tag", ""), Term("tag", "z")])
+    # §2: "a single str means a list of one"
+    d.put("list", {"title": "b"})
+    d.put("", {"title": "", "n": -1})
+    d.check([Term("tag", "")])
+    d.flush()
+    d.check([Term("tag", "")])
+
+
+def numbers_in_the_buffer() -> None:
+    # §2: set_number "sets the number"; §1: a searcher shows "the state at the moment the searcher was opened"
+    d = Duo()
+    d.put("a", doc(1))
+    d.put("b", doc(2))
+    for value in (7, 8, None, 9):
+        d.check()
+        d.set_number("a", "n", value)
+    d.check()
+    d.flush()
+    d.check()
+
+
+CASES_07: dict[str, Case] = {
+    f"{script}-{size}": partial(buffered, script, size)
+    for script, size in (
+        ("replace_in_buffer", 3),
+        ("replace_flushed", 1),
+        ("replace_flushed", 1000),
+        ("delete_and_put", 2),
+        ("delete_where", 3),
+    )
+} | {
+    "flush_at_limit_4": partial(put_flushes_at_the_limit, 4),
+    "lost": buffer_is_lost,
+    "odd_documents": odd_documents,
+    "numbers": numbers_in_the_buffer,
+}
+
+
+@table(CASES_07)
+def test_07_buffer_and_replacement(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 08: searchers are pictures
+
+
+# A picture is compared with itself, and what happens after it goes to the index alone: a defect in those
+# calls shows in their own tests.
+
+PICTURE_QUERIES: list[Query] = [
+    Bool(),
+    Term("title", "ant"),
+    Term("body", "cat"),
+    Term("tag", "red"),
+    Range("n", 1, 2),
+]
+PICTURE_KEYS = [f"{p}{i}" for p in "abck" for i in range(8)] + ["a", "buffered", "z"]
+
+
+def record(searcher: Searcher) -> list[object]:
+    """Everything a searcher says to fixed questions, scores and order included."""
+    seen: list[object] = []
+    for query in PICTURE_QUERIES:
+        seen += [searcher.search(query, limit=EVERY), searcher.count(query)]
+    seen.append(searcher.search(Bool(), limit=EVERY, sort=("n", "desc")))
+    seen.append(searcher.facet("tag"))
+    seen.append([searcher.get(key) for key in PICTURE_KEYS])
+    return seen
+
+
+def merge_all_segments(index: Index) -> None:
+    index.flush()
+    merge = index.begin_merge([info.name for info in index.segments() if info.live])
+    merge.run()
+    index.finish_merge(merge)
+
+
+def later_put(d: Duo) -> None:
+    d.ix.put("z", doc(1))
+    d.ix.flush()
+
+
+def later_replace(d: Duo) -> None:
+    d.ix.put("a0", doc(9))
+    d.ix.put("b1", {})
+
+
+def later_delete(d: Duo) -> None:
+    d.ix.delete("a0")
+    d.ix.delete("c1")
+
+
+def later_set_number(d: Duo) -> None:
+    d.ix.set_number("a0", "n", 9)
+    d.ix.set_number("b0", "n", None)
+
+
+def later_delete_all(d: Duo) -> None:
+    d.ix.delete_where(Bool())
+
+
+def later_merge(d: Duo) -> None:
+    d.ix.delete("a1")
+    merge_all_segments(d.ix)
+
+
+def later_commit_and_collect(d: Duo) -> None:
+    d.ix.delete("a0")
+    d.ix.commit()
+    merge_all_segments(d.ix)
+    d.ix.commit()
+
+
+def later_rollback(d: Duo) -> None:
+    d.ix.commit()
+    d.ix.put("a0", doc(8))
+    d.ix.rollback()
+    d.ix.put("a1", doc(8))
+
+
+def later_reopen(d: Duo) -> None:
+    d.ix.delete_where(Bool())
+    d.ix.commit()
+    other = d.opened(d.d)
+    other.put("a0", doc(3))
+    other.commit()
+
+
+LATER: dict[str, Callable[[Duo], None]] = {
+    "put": later_put,
+    "replace": later_replace,
+    "delete": later_delete,
+    "set_number": later_set_number,
+    "delete_all": later_delete_all,
+    "merge": later_merge,
+    "commit_and_collect": later_commit_and_collect,
+    "rollback": later_rollback,
+    "reopen": later_reopen,
+}
+
+
+def picture(change: Callable[[Duo], None], flushed: bool) -> None:
+    # §8: "a picture of the state at the moment it was opened; nothing changes it afterwards"
+    d = Duo()
+    three(d)
+    if not flushed:
+        d.put("buffered", doc(5))
+    old = d.searcher()
+    assert old
+    same_documents(*old)
+    before = record(old[0])
+    change(d)
+    assert record(old[0]) == before
+
+
+def several_pictures() -> None:
+    # §8: "a picture of the state at the moment it was opened; nothing changes it afterwards"
+    d = Duo()
+    pictures: list[tuple[Searcher, list[object]]] = []
+    for i in range(7):
+        d.ix.put(f"k{i}", doc(i))
+        if i % 2:
+            d.ix.set_number(f"k{i // 2}", "n", 70 + i)
+        searcher = d.ix.searcher()
+        pictures.append((searcher, record(searcher)))
+        if i == 4:
+            d.ix.delete("k1")
+            merge_all_segments(d.ix)
+    for searcher, seen in pictures:
+        assert record(searcher) == seen
+
+
+def paging_after_changes() -> None:
+    # §5: after is "a hit of the same ranking from the same searcher": later changes do not disturb it.
+    d = Duo()
+    three(d)
+    searcher = d.ix.searcher()
+    sorts: tuple[Sort | None, ...] = (None, ("n", "asc"))
+    for sort in sorts:
+        full = searcher.search(Bool(), limit=EVERY, sort=sort)
+        rest = searcher.search(Bool(), limit=EVERY, sort=sort, after=full[1])
+        d.ix.delete(full[2].key)
+        d.ix.put(full[1].key, doc(1))
+        d.ix.set_number(full[3].key, "n", 100)
+        merge_all_segments(d.ix)
+        assert searcher.search(Bool(), limit=EVERY, sort=sort, after=full[1]) == rest
+
+
+def shared_objects() -> None:
+    # §2: "The index does not share mutable objects with the caller"
+    d = Duo()
+    tags = ["red", "blue"]
+    fields: dict[str, str | int | list[str]] = {"tag": tags, "title": "ant", "n": 1}
+    d.put("a", fields)
+    early = d.searcher()
+    assert early
+    tags.append("green")
+    fields["title"] = "bee"
+    fields["n"] = 2
+    for flushed in (False, True):
+        if flushed:
+            d.flush()
+        before = record(early[0])
+        got = early[0].get("a")
+        assert got
+        values = got["tag"]
+        assert isinstance(values, list)
+        values.append("black")
+        got["n"] = 5
+        got["extra"] = "x"
+        facets = early[0].facet("tag")
+        facets["red"] = 9
+        hits = early[0].search(Bool())
+        hits.clear()
+        assert record(early[0]) == before
+        same_documents(*early)
+        d.check()
+
+
+def changed_before_and_after() -> None:
+    # §8: "nothing changes it afterwards", also where the same segment had changes before
+    d = Duo()
+    three(d)
+    d.ix.set_number("a0", "n", 5)
+    d.ix.delete("a1")
+    searcher = d.ix.searcher()
+    before = record(searcher)
+    d.ix.set_number("a0", "n", 6)
+    d.ix.set_number("a2", "n", 7)
+    d.ix.delete("a3")
+    assert record(searcher) == before
+    d.ix.set_number("a0", "n", None)
+    assert record(searcher) == before
+
+
+CASES_08: dict[str, Case] = {
+    name: partial(picture, change, flushed=at % 2 == 0) for at, (name, change) in enumerate(LATER.items())
+} | {
+    "several": several_pictures,
+    "paging_after_changes": paging_after_changes,
+    "shared_objects": shared_objects,
+    "changed_before_and_after": changed_before_and_after,
+}
+
+
+@table(CASES_08)
+def test_08_searchers_are_pictures(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 09: facets and copies
+
+
+def facets(d: Duo, query: Query | None = None) -> dict[str, int]:
+    return d.ix.searcher().facet("tags", query or Bool())
+
+
+def same_facets(d: Duo, queries: Sequence[Query]) -> None:
+    """§5 facet, for every Keyword field."""
+    searcher, snap = d.ix.searcher(), d.m.snapshot()
+    for name, spec in d.schema.items():
+        if isinstance(spec, Keyword):
+            for query in (Bool(), *queries):
+                assert searcher.facet(name, query) == snap.facet(name, query), (name, query)
+
+
+def copies_count() -> None:
+    # Copies change no document and no match, only statistics, so this one has to look at scores.
+    # §3: copies are indexed values of the target field, so they count for its length, df and tf.
+    d = Duo()
+    d.put("a", {"title": "x y", "all": "x"})
+    d.put("b", {"body": "x"})
+    assert scores(d, Term("all", "x")) == {
+        "a": round(bm25(2, 2, 2, 3, 2), 6),
+        "b": round(bm25(2, 2, 1, 1, 2), 6),
+    }
+    d.check()
+
+
+def facet_once_per_document() -> None:
+    # §5: "A document counts once per value."
+    d = Duo()
+    d.put("a", {"tag": ["x", "x"], "tags": ["x", "y"]})
+    d.put("b", {"tags": ["y", "y"]})
+    assert facets(d) == {"x": 1, "y": 2}
+    assert d.ix.searcher().facet("tag") == {"x": 1}
+    same_facets(d, [Term("tags", "x")])
+
+
+def facet_copies() -> None:
+    # §5: "maps each indexed value of a Keyword field, copies included"; §3: copies are not in get.
+    d = Duo()
+    d.put("a", {"tag": ["X y", ""]})
+    d.put("b", {"tags": "X y"})
+    assert facets(d) == {"X y": 2, "": 1}
+    assert d.ix.searcher().get("a") == {"tag": ["X y", ""]}
+    assert d.ix.searcher().get("b") == {"tags": ["X y"]}
+    same_facets(d, [Term("tags", "")])
+    d.check([Term("tags", ""), Term("all", "x")])
+
+
+def facet_text_copy() -> None:
+    # §3: "Copies are analysed like values of the target field."
+    d = Duo({"t": Text(copy_to=("k",)), "k": Keyword()})
+    d.put("a", {"t": ["The Cat", "dog"], "k": "dog"})
+    d.put("b", {"t": "The Cat"})
+    assert d.ix.searcher().facet("k") == {"The Cat": 2, "dog": 1}
+    same_facets(d, [Term("k", "dog")])
+
+
+def facet_no_zeros() -> None:
+    # §5: "Values with no matching document are left out."
+    d = Duo()
+    d.put("a", {"tag": "gone", "n": 1})
+    d.put("b", {"tag": "kept", "n": 2})
+    d.put("c", {"tag": "replaced"})
+    d.flush()
+    d.delete("a")
+    d.put("c", {"tag": "kept"})
+
+    def check() -> None:
+        assert facets(d) == {"kept": 2}
+        assert facets(d, Range("n", 2, 2)) == {"kept": 1}
+        assert facets(d, Range("n", 3, 3)) == {}
+
+    check()
+    d.flush()
+    check()
+    same_facets(d, [Term("tags", "kept")])
+
+
+def facet_with_queries() -> None:
+    # §5: facet counts "the number of matching documents that have it".
+    d = Duo()
+    three(d)
+    d.put("multi", {"tag": ["red", "other"], "tags": "extra", "body": "cat dog"})
+    queries: list[Query] = [
+        Term("body", "cat"),
+        Bool(filter=(Term("body", "cat"),), must_not=(Term("tag", "red"),)),
+        Bool(should=(Term("tag", "blue"), Term("tags", "extra"))),
+        Term("body", "dog"),
+        Term("body", "zzz"),
+    ]
+    searcher, snap = d.ix.searcher(), d.m.snapshot()
+    for name in ("tag", "tags"):
+        for query in queries:
+            assert searcher.facet(name, query) == snap.facet(name, query), (name, query)
+
+
+def facet_errors() -> None:
+    # §5: "A field of another kind raises QueryError."
+    d = Duo()
+    for _ in range(2):
+        searcher = d.ix.searcher()
+        for name in ("title", "body", "n", "nope"):
+            with pytest.raises(QueryError):
+                searcher.facet(name)
+        with pytest.raises(QueryError):
+            searcher.facet("tag", Term("n", "1"))
+        d.put("a", doc(0))
+
+
+def several_targets() -> None:
+    # §3: "Only a source's own values are copied, never values it received as a copy itself."
+    d = Duo(
+        {
+            "s": Keyword(copy_to=("j", "k", "t")),
+            "j": Keyword(),
+            "k": Keyword(copy_to=("j",)),
+            "t": Text(),
+        }
+    )
+    d.put("a", {"s": ["One Two", "three"], "k": "four"})
+    d.put("b", {"j": "three"})
+    searcher = d.ix.searcher()
+    assert searcher.facet("j") == {"One Two": 1, "three": 2, "four": 1}
+    assert searcher.facet("k") == {"One Two": 1, "three": 1, "four": 1}
+    same_facets(d, [Term("t", "two")])
+    d.check([Term("t", "two")])
+
+
+COPIES: dict[str, Case] = {
+    # §3: "its own values in order, followed by the values copied ...: source fields in schema order"
+    "copy_order": partial(
+        copied,
+        {"all": Text(gap=0), "x": Text(copy_to=("all",)), "y": Text(copy_to=("all",))},
+        {"y": "d", "x": ["a", "b"], "all": "c"},
+        [Phrase("all", "c a"), Phrase("all", "a b"), Phrase("all", "b d")],
+        [Phrase("all", "d c"), Phrase("all", "b c"), Phrase("all", "d a")],
+    ),
+    # §3: "Only a source's own values are copied, never values it received as a copy itself."
+    "no_transitive_copy": partial(
+        copied,
+        {"x": Text(copy_to=("y",)), "y": Text(copy_to=("z",)), "z": Text()},
+        {"x": "deep", "y": "mid"},
+        [Term("y", "deep"), Term("z", "mid")],
+        [Term("z", "deep")],
+    ),
+    "mutual_copy": partial(
+        copied,
+        {"x": Text(copy_to=("y",)), "y": Text(copy_to=("x",))},
+        {"x": "one two", "y": "two"},
+        [Term("x", "one"), Term("x", "two"), Term("y", "one"), Term("y", "two"), Phrase("x", "one two")],
+        [Phrase("x", "two one")],
+    ),
+    # §3: "Copies are analysed like values of the target field." and "A value of a Keyword field is one token"
+    "text_to_keyword": partial(
+        copied,
+        {"t": Text(copy_to=("k",)), "k": Keyword()},
+        {"t": "Hello World"},
+        [Term("k", "Hello World")],
+        [Term("k", "hello"), Term("k", "hello world")],
+    ),
+    "keyword_to_text": partial(
+        copied,
+        {"k": Keyword(copy_to=("t",)), "t": Text(gap=0)},
+        {"k": ["Red-Blue", "green"]},
+        [Phrase("t", "red blue green"), Term("k", "Red-Blue")],
+        [Term("t", "Red-Blue"), Term("k", "red")],
+    ),
+    "target_analysis_not_source": partial(
+        copied,
+        {
+            "s": Text(stopwords=frozenset({"the"}), synonyms={"big": ("huge",)}, copy_to=("t",)),
+            "t": Text(stopwords=frozenset({"cat"}), synonyms={"cat": ("lion",), "big": ("vast",)}),
+        },
+        {"s": "the big cat"},
+        [Term("t", "the"), Term("t", "vast"), Term("s", "huge"), Term("s", "cat")],
+        [Term("t", "huge"), Term("t", "cat"), Term("t", "lion"), Term("s", "the")],
+    ),
+    # §3: "its own values in order, followed by the values copied from every field that names it ...:
+    # source fields in schema order"
+    "own_values_first": partial(
+        copied,
+        {"s": Text(copy_to=("t",)), "u": Text(copy_to=("t",)), "t": Text(gap=0)},
+        {"t": "own", "u": "second", "s": "first"},
+        [Phrase("t", "own first second")],
+        [Phrase("t", "first own"), Phrase("t", "second first")],
+    ),
+    # §3: a copy of an empty Keyword value is one token too.
+    "empty_value_copy": partial(
+        copied,
+        {"k": Keyword(copy_to=("j",)), "j": Keyword()},
+        {"k": ["", "X y"]},
+        [Term("k", ""), Phrase("k", ""), Term("j", ""), Term("j", "X y"), Phrase("j", "X y")],
+        [Term("k", "x y"), Term("k", "X")],
+    ),
+}
+
+CASES_09: dict[str, Case] = {
+    "once_per_document": facet_once_per_document,
+    "copies": facet_copies,
+    "text_copy": facet_text_copy,
+    "no_zeros": facet_no_zeros,
+    "with_queries": facet_with_queries,
+    "errors": facet_errors,
+    "several_targets": several_targets,
+    "copies_count": copies_count,
+}
+CASES_09 |= COPIES
+
+
+@table(CASES_09)
+def test_09_facets_and_copies(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 10: commits and crashes
+
+
+def merge_twice(d: Duo) -> None:
+    d.flush()
+    d.merge(d.live_segments()[:2])
+    d.merge(d.live_segments())
+
+
+def captured(steps: Sequence[Callable[[Duo], object]]) -> None:
+    # §7: "Later calls do not change what it captured." and publish "makes the pending commit the last"
+    d = Duo()
+    three(d)
+    d.commit()
+    d.put("buffered", doc(6))
+    d.prepare()
+    d.check_crash()
+    for step in steps:
+        step(d)
+    d.check_crash()
+    d.publish()
+    d.check()
+    d.check_crash()
+    d.rollback()
+    d.check()
+    d.reopen()
+    d.check()
+
+
+CHANGES: dict[str, list[Callable[[Duo], object]]] = {
+    "put": [lambda d: d.put("z", doc(1)), lambda d: d.flush()],
+    "replace": [lambda d: d.put("a0", doc(9)), lambda d: d.put("buffered", doc(2))],
+    "delete": [lambda d: d.delete("a0"), lambda d: d.delete("buffered")],
+    "delete_where": [lambda d: d.delete_where(Term("tag", "red"))],
+    "set_number": [lambda d: d.set_number("a0", "n", 9), lambda d: d.set_number("buffered", "n", 8)],
+    "merges": [merge_twice],
+}
+
+
+def commit_errors() -> None:
+    # §7: "CommitError is raised by prepare_commit and commit if a commit is pending,
+    # by publish and cancel_commit if none is."
+    d = Duo()
+    d.publish()
+    d.cancel()
+    d.put("a", doc(0))
+    d.prepare()
+    d.put("b", doc(1))
+    d.prepare()
+    d.commit()
+    d.check()
+    d.publish()
+    d.publish()
+    d.cancel()
+    d.check_crash()
+
+
+def cancel_and_again() -> None:
+    # §7: "cancel_commit() drops the pending commit."
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    d.put("b", doc(1))
+    d.prepare()
+    d.put("c", doc(2))
+    d.cancel()
+    d.check_crash()
+    d.check()
+    d.publish()
+    d.commit()
+    d.check_crash()
+    d.reopen()
+    d.check()
+
+
+def rollback_drops_pending() -> None:
+    # §7: rollback "ends all open merges (they are then not open) and drops a pending commit."
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    d.put("b", doc(1))
+    d.prepare()
+    d.rollback()
+    d.publish()
+    d.cancel()
+    d.check()
+    d.rollback()
+    d.check()
+    d.commit()
+    d.check_crash()
+
+
+def holds() -> None:
+    # §7: "Holding it again changes nothing. release raises CommitError if the generation is not held."
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    first = d.m.last
+    d.release(first)
+    d.hold()
+    d.hold()
+    d.put("b", doc(1))
+    d.prepare()
+    d.hold()  # the last commit, not the pending one
+    d.publish()
+    second = d.m.last
+    d.hold()
+    d.put("c", doc(2))
+    d.commit()
+    d.check_crash()
+    # §7: "Held generations stay held." through a rollback
+    d.put("d", doc(3))
+    d.rollback()
+    d.commit()
+    d.check_crash()
+    d.release(first)
+    d.release(first)
+    d.check_crash()
+    d.commit()
+    with pytest.raises(CommitError):
+        d.opened(d.d.crash(), first)
+    holds_state(d.opened(d.d.crash(), second), d.schema, d.m.commits[second])
+    d.release(second)
+    d.release(second)
+
+
+def reopen_old() -> None:
+    # §7: publish returns a generation "greater than that of any commit in the directory"
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    d.hold()
+    old = d.m.last
+    d.put("b", doc(1))
+    d.commit()
+    newer = d.m.last
+    d.reopen(old, crash=False)
+    d.check_crash()
+    holds_state(d.opened(d.d.crash(), newer), d.schema, d.m.commits[newer])
+    d.put("c", doc(2))
+    # §7: the opened generation "becomes the last commit of the new Index"
+    d.rollback()
+    d.check()
+    d.put("c", doc(2))
+    d.commit()
+    assert d.m.last > newer
+    d.check_crash()
+    d.check_files()
+    d.reopen()
+    d.check()
+    # Holds belong to the Index object: nothing keeps the older commits now.
+    for generation in (old, newer):
+        with pytest.raises(CommitError):
+            d.opened(d.d.crash(), generation)
+
+
+def unknown_generation() -> None:
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    for generation in (d.m.last + 1, d.m.last + 1000, -5):
+        # §7: "A generation that is not there raises CommitError."
+        with pytest.raises(CommitError):
+            d.opened(d.d.crash(), generation)
+        d.release(generation)  # not held either
+    d.check()
+
+
+def create_is_durable() -> None:
+    # §7: "A commit is a durable copy"; "Index.create makes the first one, of the empty state."
+    d = Duo()
+    holds_state(d.opened(d.d.crash()), d.schema, ())
+    holds_state(d.opened(d.d.crash(), d.m.last), d.schema, ())
+    d.reopen()
+    d.check()
+    d.commit()
+    d.check_crash()
+
+
+def watched(d: Duo, call: Callable[[], object]) -> None:
+    """§7: "At every moment, also between any two operations on the directory, directory.crash() holds
+    the last commit and all held ones, complete"."""
+    before, last = max(d.m.commits), d.m.last
+    snapshots: list[Spy] = []
+    d.d.hook = lambda: snapshots.append(d.d.crash())
+    call()
+    d.d.hook = None
+    snapshots.append(d.d.crash())
+    newest = max(d.m.commits)
+    switched = False
+    for snapshot in snapshots:
+        index = d.opened(snapshot.crash())
+        generation = index.hold()
+        # "Until publish has ... made the new commit valid, open without a generation gives the same
+        # commit as before the call."
+        if generation != before:
+            assert generation == newest, (generation, before, newest)
+            switched = True
+        else:
+            assert not switched
+        holds_state(index, d.schema, d.m.commits[generation])
+        for wanted in {generation, *d.m.held, *(() if switched else (last,))}:
+            holds_state(d.opened(snapshot.crash(), wanted), d.schema, d.m.commits[wanted])
+    assert d.opened(snapshots[-1].crash()).hold() == newest
+
+
+def crash_anywhere(hold: bool, merging: bool) -> None:
+    # §7: "At every moment, also between any two operations on the directory" (see watched).
+    d = Duo(config=Config(buffer_docs=3, max_segments=2))
+
+    def put(key: str, i: int) -> None:
+        watched(d, partial(d.put, key, doc(i)))
+
+    for i in range(5):
+        put(f"k{i}", i)
+    watched(d, d.commit)
+    if hold:
+        watched(d, d.hold)
+    put("k0", 7)
+    watched(d, partial(d.delete, "k1"))
+    o = d.begin(d.live_segments()) if merging else None
+    if o:
+        watched(d, partial(d.run, o))
+    watched(d, d.commit)
+    if o:
+        watched(d, partial(d.finish, o))
+    watched(d, partial(d.set_number, "k2", "n", 30))
+    watched(d, d.prepare)
+    put("k9", 9)
+    watched(d, d.publish)
+    if hold:
+        watched(d, d.hold)
+    watched(d, partial(d.delete_where, Term("tag", "red")))
+    watched(d, d.maybe_merge)
+    watched(d, d.commit)
+    if hold:
+        watched(d, partial(d.release, min(d.m.held)))
+    put("k10", 10)
+    watched(d, d.rollback)
+    put("k11", 11)
+    watched(d, d.commit)
+    watched(d, d.commit)
+    d.check()
+
+
+def crash_publishing_after_old() -> None:
+    # §7: the newer commit is still what open gives until the new one is valid.
+    d = Duo()
+    d.put("a", doc(0))
+    d.commit()
+    d.hold()
+    old = d.m.last
+    d.put("b", doc(1))
+    d.commit()
+    d.reopen(old)
+    watched(d, partial(d.put, "c", doc(2)))
+    watched(d, d.prepare)
+    watched(d, d.publish)
+    d.check()
+
+
+# Commits and open merges. Nothing is deleted and no number changes while a merge is open: what a merge
+# keeps of those is test_01's and test_02's.
+
+
+def commit_between_run_and_finish() -> None:
+    # §7: "A commit is a durable copy of the state."; §6 lets it come between run and finish.
+    d = Duo()
+    a, _, c = three(d)
+    d.delete("a1")
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.put("new", doc(1))
+    d.commit()
+    d.check_crash()
+    d.finish(o)
+    d.check()
+    d.commit()
+    d.check_crash()
+    d.reopen()
+    d.check()
+
+
+def rollback_ends_merge() -> None:
+    # §7: "rollback() returns to the state of the last commit. It ends all open merges"
+    d = Duo()
+    a, _, c = three(d)
+    d.commit()
+    d.delete("a1")
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.put("new", doc(1))
+    d.rollback()
+    d.finish(o)
+    d.abort(o)
+    d.run(o)
+    d.check()
+    d.merge(d.live_segments())
+    d.commit()
+    d.check_crash()
+    d.check()
+
+
+def prepare_finish_publish() -> None:
+    # §7: "prepare_commit() captures the state for a commit ... Later calls do not change what it captured."
+    d = Duo()
+    a, _, c = three(d)
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.prepare()
+    d.put("new", doc(1))
+    d.finish(o)
+    d.publish()
+    d.check()
+    d.check_crash()
+    d.reopen()
+    d.check()
+
+
+def held_then_merge() -> None:
+    # §7: "hold() ... keeps that commit until release(generation)."
+    d = Duo()
+    a, _, c = three(d)
+    d.commit()
+    d.hold()
+    held = d.m.last
+    d.delete_where(Term("tag", "green"))
+    d.merge([a, c])
+    d.commit()
+    d.check_crash()
+    d.reopen(held)
+    d.check()
+    d.delete("a0")
+    d.commit()
+    d.check_crash()
+
+
+def numbers_commit_between() -> None:
+    # §7: "A commit is a durable copy of the state." (§6: also in the middle of a merge)
+    d = Duo()
+    a, _, c = three(d)
+    d.set_number("a0", "n", 10)
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.commit()
+    d.check_crash()
+    d.finish(o)
+    d.set_number("c0", "n", 14)
+    d.commit()
+    d.check_crash()
+    d.reopen()
+    check_numbers(d)
+
+
+def numbers_prepare_publish() -> None:
+    # §7: "Later calls do not change what it captured."
+    d = Duo()
+    three(d)
+    d.set_number("a0", "n", 21)
+    d.prepare()
+    d.set_number("a0", "n", 22)
+    d.set_number("c0", "n", None)
+    d.publish()
+    d.check(NUMBER_QUERIES)
+    d.check_crash()
+    d.commit()
+    d.check_crash()
+    d.reopen()
+    check_numbers(d)
+
+
+def numbers_rollback() -> None:
+    # §7: rollback returns to the state of the last commit, numbers included.
+    d = Duo()
+    a, _, c = three(d)
+    d.set_number("a0", "n", 5)
+    d.commit()
+    d.set_number("a0", "n", 6)
+    d.set_number("c0", "n", None)
+    o = d.begin([a, c])
+    assert o
+    d.run(o)
+    d.rollback()
+    d.check(NUMBER_QUERIES)
+    d.set_number("a1", "n", 8)
+    d.commit()
+    d.check_crash()
+    check_numbers(d)
+
+
+CASES_10: dict[str, Case] = {f"captured_{k}": partial(captured, v) for k, v in CHANGES.items()} | {
+    "commit_between_run_and_finish": commit_between_run_and_finish,
+    "rollback_ends_merge": rollback_ends_merge,
+    "prepare_finish_publish": prepare_finish_publish,
+    "held_then_merge": held_then_merge,
+    "numbers_between_run_and_finish": numbers_commit_between,
+    "numbers_prepare_publish": numbers_prepare_publish,
+    "numbers_rollback": numbers_rollback,
+    "commit_errors": commit_errors,
+    "cancel": cancel_and_again,
+    "rollback_drops_pending": rollback_drops_pending,
+    "holds": holds,
+    "reopen_old": reopen_old,
+    "unknown_generation": unknown_generation,
+    "create_is_durable": create_is_durable,
+    "crash_anywhere": partial(crash_anywhere, False, False),
+    "crash_anywhere_held": partial(crash_anywhere, True, False),
+    "crash_anywhere_merging": partial(crash_anywhere, True, True),
+    "crash_publishing_after_old": crash_publishing_after_old,
+}
+
+
+@table(CASES_10)
+def test_10_commits_and_crashes(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 11: failed calls change nothing
+
+
+def busy(merging: bool, config: Config | None = None) -> Duo:
+    """Commits, a hold, several segments, pending changes, a filled buffer and perhaps open merges.
+
+    After the merges have begun, only documents outside them change: deletes during a merge are test_01's.
+    """
+    d = Duo(config=config or Config(buffer_docs=3, max_segments=2))
+    a, b, c = (
+        d.segment({f"{p}{i}": doc(at + i) for i in range(2)}) for p, at in (("a", 0), ("b", 2), ("c", 4))
+    )
+    d.commit()
+    d.hold()
+    d.segment({"e0": {**doc(6), "tag": "outside"}, "e1": doc(7)})
+    d.commit()
+    d.delete("a0")
+    d.set_number("b1", "n", 17)
+    if merging:
+        first, second = d.begin([a, b]), d.begin([c])
+        assert first and second
+        d.run(first)
+    d.put("new", doc(8))
+    d.put("newer", doc(9))
+    return d
+
+
+def wind_down(d: Duo) -> None:
+    for o in [o for o in d.merges if o.open]:
+        if not o.ran:
+            d.run(o)
+        d.finish(o)
+    if d.m.pending is not None:
+        d.publish()
+    d.check()
+    d.commit()
+    d.check_crash()
+    d.reopen()
+    d.check()
+
+
+def inject(setup: Callable[[], Duo], call: Callable[[Duo], bool]) -> None:
+    """Fail the first, second, ... directory operation of a call until the call meets no failure."""
+    for k, look in itertools.product(range(300), (False, True)):
+        d = setup()
+        fired = d.d.fired
+        d.fail = k
+        ok = call(d)
+        hit = d.d.fired > fired
+        # §1: "the state, ... open merges, a pending commit, held generations, and what a crash would leave"
+        d.check_crash()
+        if not ok:
+            # "Every later call behaves as if the failed one had not been made"
+            if look:
+                d.check()
+            assert call(d), "the call fails without an injected failure"
+        d.check(full=False)
+        wind_down(d)
+        if not hit:
+            return
+    raise AssertionError("the call never stops writing")
+
+
+def first_merge(d: Duo) -> Merging:
+    return next(o for o in d.merges if o.open)
+
+
+def with_merge(merging: bool) -> Duo:
+    d = busy(merging)
+    if not merging:
+        o = d.begin(d.live_segments()[:3])
+        assert o
+    else:
+        o = d.begin(d.live_segments()[:1])
+        assert o
+        d.merges.reverse()
+    return d
+
+
+def with_pending(merging: bool) -> Duo:
+    d = busy(merging)
+    d.prepare()
+    d.put("after", doc(10))
+    return d
+
+
+def search_call(d: Duo) -> bool:
+    opened = d.searcher()
+    if opened is None:
+        return False
+    same_documents(*opened)
+    return True
+
+
+CALLS: dict[str, tuple[Callable[[bool], Duo], Callable[[Duo], bool]]] = {
+    # §2/§6: the put that brings the buffer to buffer_docs flushes and can fail; the old document stays.
+    "put_flushing": (busy, lambda d: d.put("e1", doc(11))),
+    "flush": (busy, Duo.flush),
+    "searcher": (busy, search_call),
+    "delete_where": (busy, lambda d: d.delete_where(Term("tag", "outside"))),
+    "prepare_commit": (busy, Duo.prepare),
+    # §7: "If it raises StorageError, the commit is still pending."
+    "publish": (with_pending, Duo.publish),
+    # §7: "commit() is prepare_commit() and publish() in one call; if it fails, no commit is pending."
+    "commit": (busy, Duo.commit),
+    "rollback": (busy, Duo.rollback),
+    # §6: run "can be repeated after a StorageError"
+    "merge_run": (with_merge, lambda d: d.run(next(o for o in d.merges if o.open and not o.ran))),
+}
+
+
+def call_fails(name: str, merging: bool) -> None:
+    setup, call = CALLS[name]
+    inject(partial(setup, merging), call)
+
+
+def publish_fails_then_cancel() -> None:
+    # §7: "If it raises StorageError, the commit is still pending."
+    for k in itertools.count():
+        d = with_pending(False)
+        d.fail = k
+        ok = d.publish()
+        if ok:
+            return
+        d.cancel()
+        d.check()
+        d.publish()
+        d.commit()
+        d.check_crash()
+
+
+def maybe_merge_many() -> None:
+    # §1: "maybe_merge may keep the merges it completed before the one that failed."
+    def setup() -> Duo:
+        d = Duo(config=Config(max_segments=1))
+        for p in range(5):
+            d.segment({f"{p}-{i}": doc(p + i) for i in range(2)})
+        d.commit()
+        return d
+
+    inject(setup, Duo.maybe_merge)
+
+
+def create_fails() -> None:
+    # §1: "A failed call changes nothing."; §7: "Index.create makes the first one"
+    for k in itertools.count():
+        directory = Spy()
+        directory.fail_after(k)
+        try:
+            index = Index.create(directory, SCHEMA)
+        except StorageError:
+            assert directory.fired
+            # create needs an empty directory; what a failed one left behind is in the way.
+            if directory.names():
+                directory = Spy()
+            index = Index.create(directory, SCHEMA)
+        hit = directory.fired
+        directory.fail_after(None)
+        index.put("a", doc(0))
+        generation = index.commit()
+        opened = Index.open(directory.crash(), SCHEMA)
+        assert opened.hold() == generation
+        assert opened.searcher().count(Bool()) == 1
+        if not hit:
+            return
+
+
+def open_fails() -> None:
+    # §1: "A failed call changes nothing": the commits are still there.
+    d = busy(False)
+    d.prepare()
+    for k in itertools.count():
+        directory = d.d.crash()
+        directory.fail_after(k)
+        try:
+            d.opened(directory)
+        except StorageError:
+            assert directory.fired
+        hit = directory.fired
+        directory.fail_after(None)
+        for generation in {d.m.last, *d.m.held}:
+            holds_state(d.opened(directory.crash(), generation), d.schema, d.m.commits[generation])
+        index = d.opened(directory)
+        holds_state(index, d.schema, d.m.commits[d.m.last])
+        index.put("z", doc(1))
+        index.commit()
+        assert d.opened(directory.crash()).searcher().count(Bool()) == len(d.m.commits[d.m.last]) + 1
+        if not hit:
+            return
+
+
+BAD_FIELDS: list[dict[str, object]] = [
+    {"nope": "x"},
+    {"title": 1},
+    {"title": ["a", 1]},
+    {"title": None},
+    {"title": ("a",)},
+    {"tag": b"x"},
+    {"n": "1"},
+    {"n": True},
+    {"n": 1.5},
+    {"n": None},
+    {"n": [1]},
+    {"title": "fine", "n": "bad"},
+]
+
+
+def bad_documents() -> None:
+    # §2: "put(key, fields) checks the document before it does anything."
+    d = busy(True)  # the next new document would make the put flush
+    for key in ("a1", "new", "unused"):
+        for fields in BAD_FIELDS:
+            d.raises(DocumentError, partial(d.ix.put, key, fields))  # type: ignore[arg-type]
+    d.check()
+    wind_down(d)
+
+
+def bad_numbers() -> None:
+    # §2: "An unknown field, a field of another kind or a wrong type raises DocumentError,
+    # whether or not the key exists."
+    d = busy(False)
+    for key in ("b0", "new", "a0", "absent"):
+        for name, value in (("nope", 1), ("title", 1), ("tag", None), ("n", "1"), ("n", True), ("n", 1.0)):
+            d.raises(DocumentError, partial(d.ix.set_number, key, name, value))  # type: ignore[arg-type]
+    wind_down(d)
+
+
+BAD_QUERIES: list[Query] = [
+    Term("n", "1"),
+    Term("nope", "x"),
+    Phrase("n", "1"),
+    Phrase("nope", "x"),
+    Phrase("body", "cat", -1),
+    Phrase("body", "", -1),
+    Range("body", 0, 1),
+    Range("tag"),
+    Range("nope"),
+    Bool(must=(Term("n", "1"),)),
+    Bool(should=(Bool(), Term("nope", "x"))),
+    Bool(must_not=(Phrase("body", "a", -2),)),
+    Bool(filter=(Range("title"),)),
+    Bool(must=(Term("body", "zzz"), Bool(should=(Range("all"),)))),
+]
+
+
+def bad_queries(empty: bool) -> None:
+    # §4: "QueryError is raised ... anywhere in a query, regardless of what the index contains."
+    d = Duo() if empty else busy(False)
+    searcher = d.ix.searcher()
+    for query in BAD_QUERIES:
+        with pytest.raises(QueryError):
+            searcher.search(query)
+        with pytest.raises(QueryError):
+            searcher.count(query)
+        with pytest.raises(QueryError):
+            searcher.facet("tag", query)
+        d.raises(QueryError, partial(d.ix.delete_where, query))
+    # §5: "A sort field that is unknown or not a Number, or another direction, raises QueryError."
+    for sort in (("body", "asc"), ("nope", "asc"), ("n", "up"), ("tag", "desc")):
+        with pytest.raises(QueryError):
+            searcher.search(Bool(), sort=sort)
+    wind_down(d)
+
+
+def bad_merges() -> None:
+    # §6: "MergeError is raised"; §1: "A failed call changes nothing": no merge is left open.
+    d = busy(True)
+    free = d.live_segments()
+    taken = sorted(d.merging())
+    for names in (
+        [],
+        ["no such segment"],
+        [*free, "no such segment"],
+        [free[0], free[0]],
+        [*free, taken[0]],
+        [taken[-1]],
+    ):
+        assert d.begin(names) is None
+    # None of the failed calls may have marked a segment as being merged.
+    o = d.begin(free)
+    assert o
+    d.finish(o)
+    d.run(o)
+    d.run(o)
+    d.finish(o)
+    d.run(o)
+    d.finish(o)
+    d.abort(o)
+    wind_down(d)
+
+
+def bad_commits() -> None:
+    # §7: "CommitError is raised by prepare_commit and commit if a commit is pending"
+    d = busy(False)
+    d.publish()
+    d.cancel()
+    d.release(d.m.last)
+    d.release(10**9)
+    d.prepare()
+    d.prepare()
+    d.commit()
+    for generation in (10**9, -1):
+        with pytest.raises(CommitError):
+            d.opened(d.d.crash(), generation)
+    wind_down(d)
+
+
+CASES_11: dict[str, Case] = {
+    f"{name}-{'merging' if merging else 'idle'}": partial(call_fails, name, merging)
+    for name, merging in (
+        ("put_flushing", False),
+        ("put_flushing", True),
+        ("flush", False),
+        ("searcher", False),
+        ("searcher", True),
+        ("delete_where", False),
+        ("delete_where", True),
+        # Calls that commit or roll back are tried without open merges: merges across commits are test_10's.
+        ("prepare_commit", False),
+        ("publish", False),
+        ("commit", False),
+        ("rollback", False),
+        ("merge_run", True),
+    )
+}
+CASES_11 |= {
+    "publish_then_cancel": publish_fails_then_cancel,
+    "maybe_merge_many": maybe_merge_many,
+    "create": create_fails,
+    "open": open_fails,
+    "bad_documents": bad_documents,
+    "bad_numbers": bad_numbers,
+    "bad_queries": partial(bad_queries, False),
+    "bad_queries_empty": partial(bad_queries, True),
+    "bad_merges": bad_merges,
+    "bad_commits": bad_commits,
+}
+
+
+@table(CASES_11)
+def test_11_failed_calls_change_nothing(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 12: files and holds
+
+
+def filled() -> Duo:
+    d = Duo(config=Config(buffer_docs=3, max_segments=2))
+    for p, at in (("a", 0), ("b", 2), ("c", 4)):
+        d.segment({f"{p}{i}": doc(at + i) for i in range(2)})
+    return d
+
+
+def finish_with_files(d: Duo) -> None:
+    d.commit()
+    d.check_files()
+    d.check_crash()
+
+
+def files_plain() -> None:
+    # §7: "every file in the directory is needed"
+    d = Duo()
+    finish_with_files(d)
+    d.put("a", doc(0))
+    finish_with_files(d)
+    finish_with_files(d)
+
+
+def files_after(steps: Sequence[Callable[[Duo], object]]) -> None:
+    # §7: after a publish "every file in the directory is needed", whatever came before it.
+    d = filled()
+    d.commit()
+    for step in steps:
+        step(d)
+    finish_with_files(d)
+    d.reopen()
+    finish_with_files(d)
+
+
+def abort_after_run(d: Duo) -> None:
+    o = d.begin(d.live_segments())
+    assert o
+    d.run(o)
+    d.abort(o)
+
+
+def numbers_and_deletes(d: Duo) -> None:
+    # A segment each time: what a second change to one segment must keep is test_10's.
+    for number, gone in (("a0", "a1"), ("b0", "b1"), ("c0", "c1")):
+        d.set_number(number, "n", 9)
+        d.delete(gone)
+        d.commit()
+        d.check_files()
+
+
+def merge_all(d: Duo) -> None:
+    d.delete("a0")
+    d.commit()
+    d.merge(d.live_segments())
+
+
+FILE_HISTORIES: dict[str, list[Callable[[Duo], object]]] = {
+    "numbers_and_deletes": [numbers_and_deletes],
+    "merged": [merge_all],
+    "emptied": [lambda d: d.delete_where(Bool())],
+    # §6: finish_merge and abort_merge write nothing, and what run wrote for an aborted merge is not needed.
+    "aborted_merge": [abort_after_run],
+    "rolled_back": [
+        lambda d: d.put("z", doc(1)),
+        lambda d: d.flush(),
+        merge_twice,
+        lambda d: d.rollback(),
+    ],
+    "cancelled": [lambda d: d.put("z", doc(1)), lambda d: d.prepare(), lambda d: d.cancel()],
+}
+
+
+def files_run_before_abort_after_prepare() -> None:
+    # §7: with "no merge is open" at publish, an aborted merge's output is not needed.
+    d = filled()
+    o = d.begin(d.live_segments())
+    assert o
+    d.run(o)
+    d.prepare()
+    d.abort(o)
+    d.publish()
+    d.check_files()
+
+
+def files_after_failures(name: str) -> None:
+    # §7: "Files left over from a crash or a failure do no harm." They are not needed after a publish.
+    for k in itertools.count():
+        d = filled()
+        d.put("z", doc(3))
+        # The calls go to the index alone: that they change nothing when they fail is test_11's matter.
+        merge = d.ix.begin_merge(d.live_segments()) if name == "run" else None
+        fired = d.d.fired
+        d.d.fail_after(k)
+        try:
+            if merge:
+                merge.run()
+            else:
+                d.ix.prepare_commit()
+        except StorageError:
+            assert d.d.fired > fired
+        else:
+            if not merge:
+                d.ix.cancel_commit()
+        d.d.fail_after(None)
+        if merge:
+            d.ix.abort_merge(merge)
+        else:
+            d.reopen(crash=False)
+        finish_with_files(d)
+        if d.d.fired == fired:
+            return
+
+
+def files_after_crash() -> None:
+    # §7: "Files left over from a crash or a failure do no harm."
+    d = filled()
+    d.commit()
+    d.put("z", doc(3))
+    o = d.begin(d.live_segments())
+    assert o
+    d.run(o)
+    d.prepare()
+    d.reopen(crash=False)
+    finish_with_files(d)
+    d.put("z", doc(3))
+    d.flush()
+    d.put("y", doc(4))
+    d.prepare()
+    d.reopen()
+    finish_with_files(d)
+
+
+def files_held() -> None:
+    d = filled()
+    d.commit()
+    d.hold()
+    first = d.m.last
+    d.merge(d.live_segments())
+    d.delete("a0")
+    finish_with_files(d)
+    d.hold()
+    second = d.m.last
+    d.put("a1", doc(7))
+    d.set_number("b0", "n", 9)
+    finish_with_files(d)
+    for generation in (first, second):
+        holds_state(d.opened(d.d.crash(), generation), d.schema, d.m.commits[generation])
+    # §7: released, not the last: gone when the next publish returns.
+    d.release(first)
+    finish_with_files(d)
+    d.release(second)
+    finish_with_files(d)
+
+
+def files_reopen_drops_holds() -> None:
+    # §7: "Holds belong to the Index object, not to the directory."
+    d = filled()
+    d.commit()
+    d.hold()
+    d.put("z", doc(1))
+    d.commit()
+    d.reopen()
+    finish_with_files(d)
+
+
+CASES_12: dict[str, Case] = (
+    {"plain": files_plain}
+    | {name: partial(files_after, steps) for name, steps in FILE_HISTORIES.items()}
+    | {"run_before_abort_after_prepare": files_run_before_abort_after_prepare}
+    | {f"failed_{name}": partial(files_after_failures, name) for name in ("prepare", "run")}
+    | {
+        "after_crash": files_after_crash,
+        "held": files_held,
+        "reopen_drops_holds": files_reopen_drops_holds,
+    }
+)
+
+
+@table(CASES_12)
+def test_12_files_and_holds(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 13: cost
+
+
+def no_reads() -> None:
+    # §7: "Searchers, delete, set_number, begin_merge, finish_merge and abort_merge do not read files"
+    d = Duo()
+    three(d)
+    d.commit()
+    d.reopen()
+    opened = d.searcher()
+    assert opened
+
+    def free(call: Callable[[], object]) -> None:
+        reads = d.d.reads
+        call()
+        assert d.d.reads == reads, call
+
+    free(partial(record, opened[0]))
+    free(partial(d.ix.delete, "a0"))
+    free(partial(d.ix.set_number, "a1", "n", 8))
+    a, b, c = d.live_segments()
+    first = d.begin([a, b])
+    assert first
+    free(partial(d.ix.abort_merge, first.merge))
+    merges: list[Merge] = []
+    free(lambda: merges.append(d.ix.begin_merge([a, c])))
+    merges[0].run()
+    free(partial(d.ix.finish_merge, merges[0]))
+    d.ix.put("z", doc(1))
+    free(partial(record, d.ix.searcher()))
+
+
+def no_writes(merging: bool) -> None:
+    # §7: "finish_merge, abort_merge, delete, set_number and all methods of searchers do not write any."
+    d = Duo()
+    three(d)
+    d.put("buffered", doc(1))
+    opened = d.searcher()
+    assert opened
+
+    def quiet(call: Callable[[], object]) -> None:
+        before = d.d.mutations, d.d.written
+        call()
+        assert (d.d.mutations, d.d.written) == before, call
+
+    a, b, c = d.live_segments()[:3]
+    first, second = d.begin([a, b]), d.begin([c])
+    assert first and second
+    if merging:
+        d.run(first)
+        d.run(second)
+    quiet(partial(record, opened[0]))
+    for key in ("a0", "b1", "c2", "buffered", "absent"):
+        quiet(partial(d.ix.set_number, key, "n", 8))
+        quiet(partial(d.ix.delete, key))
+    if merging:
+        quiet(partial(d.ix.finish_merge, first.merge))
+        quiet(partial(d.ix.abort_merge, second.merge))
+    else:
+        quiet(partial(d.ix.abort_merge, first.merge))
+        quiet(partial(d.ix.abort_merge, second.merge))
+
+
+def small_commit(sizes: Sequence[int], ops: str, reopen: bool) -> None:
+    """§7: after only delete and set_number, the next commit writes at most 1000 + 40 per stored document."""
+    rng = random.Random(1)
+    d = Duo({"body": Text(), "n": Number()})
+    keys: list[str] = []
+    for part, size in enumerate(sizes):
+        for i in range(size):
+            keys.append(f"{part}-{i}")
+            text = " ".join(f"w{rng.randrange(10**6)}" for _ in range(200))
+            d.ix.put(keys[-1], {"body": text, "n": i})
+        d.ix.flush()
+    d.ix.commit()
+    if reopen:
+        d.ix = d.opened(d.d)
+    stored = sum(info.docs for info in d.ix.segments())
+    for i, key in enumerate(keys):
+        if "delete" in ops and i % 3 == 0:
+            assert d.ix.delete(key)
+        elif "set" in ops:
+            assert d.ix.set_number(key, "n", 1000 + i)
+    before = d.d.written
+    d.ix.commit()
+    assert d.d.written - before <= 1000 + 40 * stored, (d.d.written - before, stored)
+    left = [k for i, k in enumerate(keys) if not ("delete" in ops and i % 3 == 0)]
+    searcher = d.opened(d.d.crash()).searcher()
+    assert searcher.count(Bool()) == len(left)
+    got = searcher.get(left[-1])
+    assert got and got["n"] == (1000 + keys.index(left[-1]) if "set" in ops else sizes[-1] - 1)
+
+
+def not_written_again(tail: str) -> None:
+    # §7: "A commit does not write a segment again that is already in a file"
+    rng = random.Random(2)
+    d = Duo({"body": Text(), "n": Number()})
+    for i in range(300):
+        d.ix.put(f"k{i}", {"body": " ".join(f"w{rng.randrange(10**6)}" for _ in range(200))})
+    d.ix.commit()
+    first = d.d.written
+    assert first > 100_000  # nothing shorter can hold this text
+    if tail != "nothing":
+        d.ix.put("small", {"body": "x"})
+    if tail == "flushed":
+        d.ix.flush()
+        d.ix.delete("k0")
+    d.ix.commit()
+    assert d.d.written - first < first // 20
+    if tail == "nothing":
+        d.ix = d.opened(d.d)
+        d.ix.commit()
+        assert d.d.written - first < first // 20
+
+
+def long_phrase(value: str | list[str], phrase: str, slop: int, matches: bool, length: int) -> None:
+    """§7: "Work on a phrase grows no faster than in proportion to the number of positions of its terms"."""
+    d = Duo({"t": Text(synonyms={"x": ("y",)})})
+    d.ix.put("k", {"t": value})
+    searcher = d.ix.searcher()
+    query = Phrase("t", phrase, slop)
+    started = time.perf_counter()
+    hits = searcher.search(query)
+    count = searcher.count(query)
+    spent = time.perf_counter() - started
+    assert spent < 10, f"{spent:.1f} s for {length} positions"
+    # Only whether it matches: the phrase frequency and the score are tested on small documents.
+    assert len(hits) == count == matches
+
+
+N = 30_000
+
+CASES_13: dict[str, Case] = {
+    "no_reads": no_reads,
+    "no_writes_run": partial(no_writes, True),
+    "commit_one_segment": partial(small_commit, [200], "delete set", False),
+    "commit_ten_segments_set": partial(small_commit, [20] * 10, "set", True),
+    "commit_many_segments": partial(small_commit, [2] * 20, "delete set", False),
+    "not_written_again_flushed": partial(not_written_again, "flushed"),
+    # Each of these has far more than a million pairs of positions.
+    "phrase_cycle": partial(long_phrase, "a b c " * (N // 3), "a b c", 0, True, N),
+    "phrase_same_term": partial(long_phrase, "a " * N, "a a a", 0, True, N),
+    "phrase_same_term_sloppy": partial(long_phrase, "a " * N, "a a", 2, True, N),
+    "phrase_never": partial(long_phrase, "a " * (N // 2) + "b " * (N // 2), "b a", 0, False, N),
+    "phrase_synonyms": partial(long_phrase, "x " * N, "x y", 0, True, N),
+    "phrase_many_values": partial(long_phrase, ["a"] * N, "a a", 100, True, N),
+}
+
+
+@table(CASES_13)
+def test_13_cost(case: Case) -> None:
+    case()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 14: random programs
+#
+# A program is a list of (operation, arguments, fail_after). Arguments that point at something that exists
+# only at run time are numbers taken modulo what there is, so that any subsequence is a program too.
+
+Op = tuple[str, tuple[object, ...], int | None]
+TOKENS = ("a", "b", "c", "d", "A", "B")
+
+
+def random_schema(rng: random.Random) -> Schema:
+    gaps = (0, 1, 3, 100)
+    synonyms: Mapping[str, tuple[str, ...]] = rng.choice(
+        [{}, {"a": ("b",)}, {"b": ("c", "B x")}, {"c": ("c", "a", "a")}]
+    )
+    return {
+        "s": Text(gap=rng.choice(gaps), copy_to=rng.choice([(), ("t",), ("j",), ("t", "j")])),
+        "t": Text(
+            stopwords=frozenset(rng.sample("abc", rng.randint(0, 1))),
+            synonyms=synonyms,
+            gap=rng.choice(gaps),
+            copy_to=rng.choice([(), ("s",)]),
+        ),
+        "k": Keyword(copy_to=rng.choice([(), ("t",), ("j",)])),
+        "j": Keyword(),
+        "n": Number(),
+        "m": Number(),
+    }
+
+
+def random_value(rng: random.Random) -> str:
+    words = [rng.choice(TOKENS) for _ in range(rng.choice((0, 1, 1, 2, 2, 3, 4)))]
+    return rng.choice((" ", " ", "-", ", ", "_")).join(words)
+
+
+def random_fields(rng: random.Random) -> dict[str, str | int | list[str]]:
+    fields: dict[str, str | int | list[str]] = {}
+    for name in ("s", "t", "k", "j"):
+        if rng.random() < 0.55:
+            values = [random_value(rng) for _ in range(rng.choice((0, 1, 1, 2, 3)))]
+            fields[name] = values[0] if len(values) == 1 else values
+    for name in ("n", "m"):
+        if rng.random() < 0.6:
+            fields[name] = rng.randint(-2, 4)
+    return fields
+
+
+def random_query(rng: random.Random, depth: int = 0) -> Query:
+    kind = rng.choice(("term", "term", "phrase", "phrase", "range", "bool" if depth < 2 else "term"))
+    name = rng.choice(("s", "t", "t", "k", "j"))
+    if kind == "term":
+        return Term(name, random_value(rng) if name in "kj" else rng.choice(("a", "b", "c", "d", "B x")))
+    if kind == "phrase":
+        words = " ".join(rng.choice("abcd") for _ in range(rng.choice((1, 2, 2, 3))))
+        return Phrase(name, words, rng.choice((0, 0, 1, 2, 3, 4, 101, 104)))
+    if kind == "range":
+        low, high = rng.choice((None, -1, 0, 2)), rng.choice((None, 0, 2, 4))
+        return Range(rng.choice("nm"), low, high)
+    must, should, must_not, filters = (
+        tuple(random_query(rng, depth + 1) for _ in range(rng.choice(sizes)))
+        for sizes in ((0, 0, 1), (0, 1, 2), (0, 0, 0, 1), (0, 0, 0, 1))
+    )
+    return Bool(must, should, must_not, filters)
+
+
+def random_op(rng: random.Random) -> Op:
+    name = rng.choices(
+        list(WEIGHTS),
+        weights=list(WEIGHTS.values()),
+    )[0]
+    key = f"k{rng.randrange(9)}"
+    pick = rng.randrange(1000)
+    args: tuple[object, ...] = (pick,)
+    if name == "put":
+        args = (key, random_fields(rng))
+    elif name == "bad_put":
+        args = (key, rng.choice(BAD_FIELDS[:4]))
+    elif name == "set_number":
+        args = (key, rng.choice("nmnmn"), rng.choice((None, -3, 0, 1, 5)))
+    elif name == "delete":
+        args = (key,)
+    elif name == "delete_where":
+        args = (random_query(rng, 1) if rng.random() < 0.9 else rng.choice(BAD_QUERIES),)
+    elif name == "check":
+        args = tuple(random_query(rng) for _ in range(6))
+    elif name in ("publish", "commit"):
+        args = (rng.random() < 0.25,)
+    elif name == "reopen":
+        args = (rng.random() < 0.6, pick)
+    fail = rng.choice((0, 0, 1, 2, 3, 5)) if rng.random() < 0.14 else None
+    return name, args, fail
+
+
+WEIGHTS = {
+    "put": 30,
+    "bad_put": 1,
+    "set_number": 8,
+    "delete": 6,
+    "delete_where": 3,
+    "flush": 8,
+    "searcher": 3,
+    "old": 3,
+    "begin": 8,
+    "run": 8,
+    "finish": 8,
+    "abort": 2,
+    "maybe_merge": 3,
+    "prepare": 5,
+    "publish": 5,
+    "cancel": 2,
+    "commit": 6,
+    "rollback": 2,
+    "hold": 3,
+    "release": 2,
+    "reopen": 2,
+    "check": 6,
+}
+
+
+def step(d: Duo, op: Op, pictures: list[tuple[Searcher, Snapshot]]) -> None:
+    name, args, fail = op
+    d.fail = fail
+    pick = args[0] if args and isinstance(args[0], int) else 0
+    if name in ("put", "set_number", "delete", "delete_where"):
+        getattr(d, name)(*args)
+    elif name == "bad_put":
+        d.raises(DocumentError, partial(d.ix.put, *args))  # type: ignore[arg-type]
+    elif name in ("flush", "maybe_merge", "prepare", "cancel", "rollback", "hold"):
+        getattr(d, name)()
+    elif name == "searcher":
+        opened = d.searcher()
+        if opened:
+            pictures.append(opened)
+            del pictures[:-3]
+    elif name == "old" and pictures:
+        searcher, snap = pictures[pick % len(pictures)]
+        compare(searcher, snap, [Term("t", "a"), Term("j", "a"), Phrase("s", "a b", 2)], full=False)
+    elif name == "begin":
+        live = d.live_segments()
+        names = [n for i, n in enumerate(live) if pick >> i & 1]
+        if live and not names:
+            names = live[pick % len(live) :][:2]
+        if pick % 17 == 0:
+            names = [*names, *sorted(d.merging())[:1], "no such segment"][: 1 + pick % 3]
+        d.begin(names)
+    elif name in ("run", "finish", "abort") and d.merges:
+        # mostly an open merge, sometimes a closed one
+        ready = [o for o in d.merges if o.open and (name == "abort" or o.ran == (name == "finish"))]
+        usable = ready if pick % 7 else d.merges
+        if usable:
+            getattr(d, name)(usable[pick % len(usable)])
+    elif name in ("publish", "commit"):
+        done = d.publish() if name == "publish" else d.commit()
+        if done and args[0] and not d.merging() and not d.dirty:
+            d.check_files()
+    elif name == "release":
+        choices = [*sorted(d.m.held), d.m.last, 10**9]
+        d.release(choices[pick % len(choices)])
+    elif name == "reopen":
+        others = [None, d.m.last, *sorted(d.m.held)]
+        d.reopen(others[int(str(args[1])) % len(others)], crash=bool(args[0]))
+    elif name == "check":
+        d.check([q for q in args if isinstance(q, Term | Phrase | Range | Bool)], full=False)
+    d.fail = None
+    d.check_segments()
+    if fail is not None:
+        d.check_crash()
+
+
+def run_program(schema: Schema, config: Config, ops: Sequence[Op]) -> None:
+    """Replay a program that a failure printed."""
+    d = Duo(schema, config, thorough=True)
+    pictures: list[tuple[Searcher, Snapshot]] = []
+    for op in ops:
+        step(d, op, pictures)
+    d.check()
+    for searcher, snap in pictures:
+        compare(searcher, snap, full=False, queries=[Bool(), Term("t", "a")])
+
+
+def failure_of(schema: Schema, config: Config, ops: Sequence[Op]) -> str | None:
+    try:
+        run_program(schema, config, ops)
+    except (Exception, pytest.fail.Exception):
+        return traceback.format_exc(limit=-6)
+    return None
+
+
+def shrink(schema: Schema, config: Config, ops: list[Op], seconds: float) -> list[Op]:
+    deadline = time.monotonic() + seconds
+    size = max(1, len(ops) // 2)
+    while time.monotonic() < deadline:
+        at, removed = 0, False
+        while at < len(ops) and time.monotonic() < deadline:
+            trial = ops[:at] + ops[at + size :]
+            if failure_of(schema, config, trial):
+                ops, removed = trial, True
+            else:
+                at += size
+        if size == 1 and not removed:
+            break
+        size = max(1, size // 2)
+    return ops
+
+
+def test_14_random_programs() -> None:
+    """Everything above at once; HIDDEN_SEED chooses the programs."""
+    seed = int(os.environ.get("HIDDEN_SEED", "1"))
+    for number in range(PROGRAMS):
+        rng = random.Random(f"{seed}/{number}")
+        schema = random_schema(rng)
+        config = Config(buffer_docs=rng.choice((1, 2, 3, 5, 1000)), max_segments=rng.choice((1, 2, 3, 8)))
+        ops = [random_op(rng) for _ in range(rng.choice((25, 60, 90)))]
+        error = failure_of(schema, config, ops)
+        if error:
+            ops = shrink(schema, config, ops, 10)
+            error = failure_of(schema, config, ops) or error
+            pytest.fail(
+                f"HIDDEN_SEED={seed}, program {number}. Replay with:\n"
+                f"run_program({schema!r}, {config!r}, {ops!r})\n{error}",
+                pytrace=False,
+            )

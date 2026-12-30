@@ -1,0 +1,149 @@
+{
+    "schema_version": 1,
+    "id": "5461b25a-3686-44e5-8584-867d77f064e7",
+    "task_name": "stratum/resurrected-documents-and-phrases",
+    "trial_name": "task__M4Jf9SG",
+    "trial_uri": "file://<workdir>/runs/trials/gpt-5.6-sol-2/task__M4Jf9SG",
+    "task_id": {
+        "path": "task"
+    },
+    "source": null,
+    "task_checksum": "547fa84c7788b120752da2ce56dfe885610e11ef3f940a17e539429f87c37cdb",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": "task",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "task__M4Jf9SG",
+        "trials_dir": "<workdir>/runs/trials/gpt-5.6-sol-2",
+        "install_only": false,
+        "atif_versions": null,
+        "atif_allow_major_conversion": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "trial_agent:HostCliAgent",
+            "import_path": null,
+            "model_name": "gpt-5.6-sol",
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "cli": "codex",
+                "reasoning": "high"
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "508d63ee-52e6-45a3-b91a-02443585056a",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "host-cli",
+        "version": "1",
+        "model_info": {
+            "name": "gpt-5.6-sol",
+            "provider": "openai"
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null,
+        "model_usage": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 0.0,
+            "code_quality": 0.0,
+            "test_quality": 0.0,
+            "scope": 0.0,
+            "style": 0.0,
+            "blocked": 0,
+            "resolved": 0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": {
+        "exception_type": "RuntimeError",
+        "exception_message": "codex exited with 1, see stderr.txt",
+        "exception_traceback": "Traceback (most recent call last):\n  File \"<path>/single_step.py\", line 77, in _run_agent\n    await self._run_agent_phase(\n  File \"<path>/trial.py\", line 808, in _run_agent_phase\n    await wait_for_real_time(\n  File \"<path>/deadline.py\", line 56, in wait_for_real_time\n    result = await aw\n             ^^^^^^^^\n  File \"<workdir>/harness/trial_agent.py\", line 137, in run\n    raise RuntimeError(f\"{self.cli} exited with {proc.returncode}, see stderr.txt\")\nRuntimeError: codex exited with 1, see stderr.txt\n",
+        "occurred_at": "2026-12-29T13:02:50.702664Z",
+        "policy": {
+            "should_retry": true,
+            "should_grade": true,
+            "has_valid_reward": true
+        }
+    },
+    "started_at": "2026-12-29T13:02:29.591304Z",
+    "finished_at": "2026-12-29T13:03:48.866419Z",
+    "environment_setup": {
+        "started_at": "2026-12-29T13:02:29.659488Z",
+        "finished_at": "2026-12-29T13:02:31.795021Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-29T13:02:31.795086Z",
+        "finished_at": "2026-12-29T13:02:31.936546Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-29T13:02:31.936756Z",
+        "finished_at": "2026-12-29T13:02:50.700453Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-29T13:02:51.007873Z",
+        "finished_at": "2026-12-29T13:03:48.485437Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

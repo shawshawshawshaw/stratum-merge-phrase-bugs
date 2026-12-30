@@ -1,0 +1,42 @@
+{
+ "files": {
+  "LICENSE": "8d531ba63754ebfaa489a1eabe7b7c27b8392ad9c38fd8ef37d210da9033ea5d",
+  "README.md": "811d8197bf073214079e1b04a48c112deeac5dbddf29dacf0162b3331019a57f",
+  "pyproject.toml": "2362b47ca99d3825ccd35498d82992097f6b12c762383ee9fe9c6a66c1ed4c07",
+  "docs/CONTRACT.md": "e5380203c31e2449202191c6975b1b001a7a07702a19f2b2b755b776bd5f0429",
+  "examples/deleted_comes_back.txt": "e00345927f17d7918bd93c65ba8499a6fa1152eb5a34a2bea67c705b729995f9",
+  "examples/phrase_across_values.txt": "40a43ad1e34174cb0be66ae5e6c654d3dba6cfda6548bf306284376e58d461b3",
+  "examples/top_hits.txt": "888d7aa02251011bc8275884fd7ab5d1c74a0988bddc1ac1e7cdf13a4a63c98a",
+  "stratum/__init__.py": "1a7d90acbe614e8a87b79e878c0ffe2eb2665eaa7f29f39c67406afea60610a0",
+  "stratum/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+  "stratum/analysis.py": "fdb9d85e7e1a040350a6dd02c74edab69698aa93b17425bc6b17f93229f23187",
+  "stratum/api.py": "75d6b3a170d86ff2d1a445539c32986fa54bf3db10fac6542df4a1a8637da13d",
+  "stratum/blocks.py": "467e7abee867e285365ad85b617dbeaa14f8783e138d57da2fee3a3acea239be",
+  "stratum/bm25.py": "644cfaeac51b229236f636232b585d910ab4d36b0ef6762a90ba3654a83f03ff",
+  "stratum/buffer.py": "de29c7ed5e7f7f829c82c6563e26c682d4486cca1f2e50b56bd266932222c83c",
+  "stratum/cli.py": "dee123f41f23061df41720b16b4512e0b6879a2d26ef0635a370c8033c147371",
+  "stratum/codec.py": "4d5d35bc23e3982159a69268c691d8b1ee5f4fd12f6e86dd8cf1e9913bdbf3f5",
+  "stratum/commit.py": "645f35a4a514dd07879792ed02fcf60960da6b3e678a4cf08368618ce032c79f",
+  "stratum/directory.py": "98220a54cd3790ecd123e9adeab7daeec760f2de0665248f5c8f828f230c8154",
+  "stratum/facets.py": "1e753e3a0dd650a958d06ae23f590b389316f0c6638ad923c0ab1735c606ba66",
+  "stratum/index.py": "22b8c0615c1befd985f93d222656664102c87c9145b2d7e7b0f3d17db47f1a8c",
+  "stratum/merge.py": "77a1a9facfba99cb5594ea9029c13cda8e31c4488349ed0b8de45d992b93ef50",
+  "stratum/overlay.py": "fd5edceb06a3fa1d7c1bd05982c06a6394f01c91958e8845b4f156ee93f58f86",
+  "stratum/phrase.py": "4afd26c686195bf0077eb26537c4fba422f27460a275ee3b2afccf89d805c0e8",
+  "stratum/postings.py": "4db943dbac6b4fb868b3678b709ee0c54563f76df254e3e9124b749a7a55c825",
+  "stratum/query.py": "eaa45e993fda69bfd1b6889ac46cee961b6690e33164eeff299c2083c70cf76b",
+  "stratum/searcher.py": "e8c114216e7fbcb52ed45807f820697d934ffdf942d8c36997809f92f19a482d",
+  "stratum/segment.py": "b2d109956759109c407abebb772ad8a568ff3e4b36d5f663fccb8566121832b7",
+  "stratum/stats.py": "1658a16d2a4d95504fb4318c45e8a683421112b13fab5497de4359087157ac35",
+  "tests/helpers.py": "c914ed5e8d85b8389e10f6a4cb3676f92e1fcac4ad6e66d4c6622c0ddeec76b5",
+  "tests/test_analysis.py": "f50e9b75f956aeaa30a03b9d457f499df2c44b34b7f183c1192425e89272790a",
+  "tests/test_cli.py": "0c28c629f99945012675260ac5390b1dbbadcdf1d5f66f3e374a523fd95166a4",
+  "tests/test_commit.py": "dd49a8b4cb24c42dbe0cda3ce87ebb22aa4d6dad689e31657206ad4a9621635f",
+  "tests/test_search.py": "4dd4d6de2fc39056a74167f67a859db684dea4673773ccbe642c72b5d7c95f9f",
+  "tests/test_segments.py": "fb5680d7849247e0940a5a7cbc891b9d678e8315da01b803440e4b216d82f27d"
+ },
+ "hidden_literals": [
+  "HIDDEN_SEED",
+  "test_15_random_programs"
+ ]
+}

@@ -1,0 +1,11 @@
+558 measured calls
+call                      ratio      work      limit  worst case
+delete                    0.277     16761      60500  long documents, S=1, w=160 [0 calls above 0.4]
+delete (synonyms)         0.396    242991     613300  3 synonyms per token, S=2, w=2001 [0 calls above 0.4]
+finish_merge              0.069     55651     812300  6 of 200 segments, S=200, changed=40 [0 calls above 0.4]
+rollback                  0.008       107      13000  tiny with a merge and a pending commit, S=1 [0 calls above 0.4]
+search Term               0.127    598457    4715000  200 segments, S=200, term=b, limit=300, r=417, hits=300 [0 calls above 0.4]
+search sorted             0.244     18788      77000  100 values per document, S=1, common n asc, limit=10, after=0.98, c=0, x=10 [0 calls above 0.4]
+searcher                  0.130       389       3000  100k, S=2 [0 calls above 0.4]
+set_number                0.050       737      14800  100k used, S=2, w=6 [0 calls above 0.4]
+set_number (synonyms)     0.030       405      13600  1 synonyms per token, S=2, w=2 [0 calls above 0.4]

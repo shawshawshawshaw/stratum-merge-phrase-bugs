@@ -1,0 +1,129 @@
+{
+  "reward": 0.976,
+  "code_quality": 25.0,
+  "test_quality": 22.6,
+  "scope": 25.0,
+  "style": 25.0,
+  "blocked": 0,
+  "resolved": 1,
+  "blocked_reasons": [],
+  "hidden_passed": 15,
+  "details": {
+    "hidden": {
+      "test_01_deletes_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_02_numbers_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_03_value_gaps_and_positions": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_04_lengths_and_statistics": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_05_phrases": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_06_order_and_paging": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_07_buffer_and_replacement": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_08_searchers_are_pictures": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_09_facets_and_copies": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_10_commits_and_crashes": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_11_failed_calls_change_nothing": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_12_files_and_holds": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_13_work": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_14_decoded_blocks": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_15_random_programs": {
+        "state": "passed",
+        "detail": ""
+      }
+    },
+    "test_quality": {
+      "files": [
+        "tests/test_block_regressions.py",
+        "tests/test_durability_regressions.py",
+        "tests/test_state_regressions.py",
+        "tests/test_work_regressions.py"
+      ],
+      "mutants_total": 25,
+      "valid_cases": 40,
+      "invalid_cases": 0,
+      "fails_on_original": true,
+      "mutants_killed": {
+        "ceiling_combines_different_documents": false,
+        "clean_up_ignores_open_merges": false,
+        "copies_before_own_values": true,
+        "descending_reverses_ties": true,
+        "document_frequency_counts_deleted": true,
+        "every_number_is_ranked": true,
+        "failed_commit_stays_pending": true,
+        "filter_ranges_ignored": true,
+        "full_put_keeps_document": true,
+        "gap_after_empty_value": true,
+        "gap_counts_as_length": false,
+        "merge_compares_every_document": true,
+        "merge_forgets_deletions_of_later_inputs": true,
+        "merge_forgets_numbers": true,
+        "merge_forgets_removed_numbers": true,
+        "merge_keeps_statistics_of_deleted": true,
+        "merge_orders_by_segment": true,
+        "moved_number_keeps_old_rank": true,
+        "overlay_file_kept_after_failure": true,
+        "pending_commit_not_captured": true,
+        "ranges_visited_in_segment_order": true,
+        "same_term_same_position": true,
+        "statistics_not_reloaded": true,
+        "synonym_counted_twice": true,
+        "synonyms_of_deleted_still_counted": false
+      }
+    },
+    "scope": {
+      "outside_scope": [],
+      "api_changes": [],
+      "changed_lines": 888,
+      "before_scaling": 25.0
+    },
+    "style": {
+      "ruff_check": "clean",
+      "ruff_format": "clean",
+      "mypy": "clean",
+      "new_suppressions": 0,
+      "before_scaling": 25.0
+    },
+    "public_tests": "passed"
+  },
+  "seconds": 409.1
+}

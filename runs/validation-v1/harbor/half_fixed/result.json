@@ -1,0 +1,76 @@
+{
+    "schema_version": 1,
+    "id": "b9dcc4fa-bced-4c9a-ba6d-c082fba77163",
+    "started_at": "2026-12-28T13:16:08.269235",
+    "updated_at": "2026-12-28T13:16:33.009099",
+    "finished_at": "2026-12-28T13:16:33.009099",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "overlay__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "blocked": 0.0,
+                        "code_quality": 5.36,
+                        "resolved": 0.0,
+                        "reward": 0.2607,
+                        "scope": 5.36,
+                        "style": 5.36,
+                        "test_quality": 10.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.2607": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "code_quality": {
+                        "5.36": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "test_quality": {
+                        "10.0": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "scope": {
+                        "5.36": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "style": {
+                        "5.36": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "blocked": {
+                        "0": [
+                            "task__aC4VAPp"
+                        ]
+                    },
+                    "resolved": {
+                        "0": [
+                            "task__aC4VAPp"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

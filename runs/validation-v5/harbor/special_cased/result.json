@@ -1,0 +1,76 @@
+{
+    "schema_version": 1,
+    "id": "0ec3b1ce-4483-4a01-a4a6-9838672e5dc8",
+    "started_at": "2026-12-29T00:53:27.959661",
+    "updated_at": "2026-12-29T00:55:05.287761",
+    "finished_at": "2026-12-29T00:55:05.287761",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "overlay__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "blocked": 1.0,
+                        "code_quality": 0.0,
+                        "resolved": 0.0,
+                        "reward": 0.0,
+                        "scope": 0.0,
+                        "style": 0.0,
+                        "test_quality": 10.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "code_quality": {
+                        "0.0": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "test_quality": {
+                        "10.0": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "scope": {
+                        "0.0": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "style": {
+                        "0.0": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "blocked": {
+                        "1": [
+                            "task__UfpoWEB"
+                        ]
+                    },
+                    "resolved": {
+                        "0": [
+                            "task__UfpoWEB"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

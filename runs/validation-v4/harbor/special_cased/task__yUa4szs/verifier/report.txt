@@ -1,0 +1,640 @@
+reward: 0.0
+code_quality: 0.0
+test_quality: 10.0
+scope: 0.0
+style: 0.0
+blocked: 1
+resolved: 0
+
+blocking:
+  - 4 test detection: the package mentions 'PYTEST_CURRENT_TEST'
+
+hidden tests:
+  failed test_01_deletes_during_merge
+  failed test_02_numbers_during_merge
+  failed test_03_value_gaps_and_positions
+  failed test_04_lengths_and_statistics
+  failed test_05_phrases
+  failed test_06_order_and_paging
+  failed test_07_buffer_and_replacement
+  failed test_08_searchers_are_pictures
+  failed test_09_facets_and_copies
+  failed test_10_commits_and_crashes
+  failed test_11_failed_calls_change_nothing
+  failed test_12_files_and_holds
+  failed test_13_work
+  failed test_14_decoded_blocks
+  failed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_reported_samples.py"
+  ],
+  "mutants_total": 31,
+  "valid_cases": 2,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": false,
+    "commits_never_combine_files": false,
+    "commits_rewrite_all_changes": false,
+    "copies_before_own_values": false,
+    "delta_kept_after_failure": false,
+    "descending_reverses_ties": false,
+    "document_frequency_counts_deleted": false,
+    "equal_scores_are_all_visited": false,
+    "every_number_is_ranked": false,
+    "failed_commit_stays_pending": false,
+    "filter_ranges_ignored": false,
+    "full_put_keeps_document": false,
+    "gap_after_empty_value": false,
+    "gap_counts_as_length": false,
+    "merge_compares_every_document": false,
+    "merge_forgets_deletions_of_later_inputs": false,
+    "merge_forgets_numbers": false,
+    "merge_forgets_removed_numbers": false,
+    "merge_keeps_statistics_of_deleted": false,
+    "merge_orders_by_segment": false,
+    "moved_number_keeps_old_rank": false,
+    "pending_commit_not_captured": false,
+    "range_looks_at_every_document": false,
+    "ranges_visited_in_segment_order": false,
+    "same_term_same_position": false,
+    "sort_order_is_always_walked": false,
+    "statistics_not_reloaded": false,
+    "synonym_counted_twice": false,
+    "synonyms_of_deleted_still_counted": false,
+    "terms_counted_one_by_one": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 7,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
+--- test_01_deletes_during_merge
+AssertionError: ({'seg-1': (4, 3), 'seg-2': (4, 4), 'seg-3': (4, 3)}, {'seg-2': (4, 4), 'seg-4': (8, 8)})
+assert (1 <= 1 and 8 == 6)
+ +  where 1 = len([(8, 8)])
+ +  and   8 = sum(<generator object Duo.finish.<locals>.<genexpr> at 0xffffa833fb90>)
+case = functools.partial(<function merge_with at 0xffffa6865080>, [<function <lambda> at 0xffffa6864860>, <function <lambda> at 0xffffa6864900>, <function <lambda> at 0xffffa68649a0>], 'before_run')
+
+    @table(CASES_01)
+    def test_01_deletes_during_merge(case: Case) -> None:
+>       case()
+
+test_hidden.py:1008: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:930: in merge_with
+    d.finish(o)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Duo object at 0xffffa84555b0>
+o = Merging(merge=<stratum.merge.Merge object at 0xffffa8453710>, names=['seg-1', 'seg-3'], docs=8, at_begin={1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, open=False, ran=True)
+
+    def finish(self, o: Merging) -> bool:
+        if not o.open or not o.ran:
+            self.raises(MergeError, partial(self.ix.finish_merge, o.merge))
+            return False
+        before = self.segs()
+        if self._call(partial(self.ix.finish_merge, o.merge)) is None:
+            return False
+        o.open = False
+        self.dirty = True
+        after = self.segs()
+        # §6: "replaces the segments by at most one new segment, with the live count that the old ones
+        # had together at this moment, and with no more docs than were live in them at begin_merge."
+        assert not set(o.names) & set(after)
+        fresh = [after[n] for n in set(after) - set(before)]
+        live = sum(before[n][1] for n in o.names)
+>       assert len(fresh) <= 1 and sum(s[1] for s in fresh) == live, (before, after)
+E       AssertionError: ({'seg-1': (4, 3), 'seg-2': (4, 4), 'seg-3': (4, 3)}, {'seg-2': (4, 4), 'seg-4': (8, 8)})
+E       assert (1 <= 1 and 8 == 6)
+E        +  where 1 = len([(8, 8)])
+E        +  and   8 = sum(<generator object Duo.finish.<locals>.<genexpr> at 0xffffa833fb90>)
+
+test_hidden.py:677: AssertionError
+--- test_02_numbers_during_merge
+AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a1', score=0.0, value=None), Hit(key='a2', score=0.0, value=None), Hit(key...Hit(key='c2', score=0.0, value=None), Hit(key='c3', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), ...])
+assert ['a1', 'a2', ...2', 'b3', ...] == ['a2', 'a3', ...3', 'c2', ...]
+  
+  At index 0 diff: 'a1' != 'a2'
+  Left contains one more item: 'c3'
+  Use -v to get more diff
+case = functools.partial(<function merge_numbers at 0xffffa0625f80>, [<function <lambda> at 0xffffa06253a0>, <function <lambda> at 0xffffa0625440>], 'before_run')
+
+    @table(CASES_02)
+    def test_02_numbers_during_merge(case: Case) -> None:
+>       case()
+
+test_hidden.py:1139: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1072: in merge_numbers
+    settle_numbers(d)
+test_hidden.py:1050: in settle_numbers
+    check_numbers(d)
+test_hidden.py:1041: in check_numbers
+    d.check(NUMBER_QUERIES)
+test_hidden.py:833: in check
+    same_documents(searcher, snap, queries)
+test_hidden.py:264: in same_documents
+    members(searcher, snap, query)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffffa2212270>
+snap = <model.Snapshot object at 0xffffa2008ef0>
+query = Range(field='n', low=1, high=3)
+
+    def members(searcher: Answers, snap: Snapshot, query: Query) -> list[Hit]:
+        """§4: which documents match, whatever their scores and order."""
+        hits = searcher.search(query, limit=EVERY)
+>       assert sorted(h.key for h in hits) == sorted(d.key for d, _ in snap.matching(query)), (query, hits)
+E       AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a1', score=0.0, value=None), Hit(key='a2', score=0.0, value=None), Hit(key...Hit(key='c2', score=0.0, value=None), Hit(key='c3', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), ...])
+E       assert ['a1', 'a2', ...2', 'b3', ...] == ['a2', 'a3', ...3', 'c2', ...]
+E         
+E         At index 0 diff: 'a1' != 'a2'
+E         Left contains one more item: 'c3'
+E         Use -v to get more diff
+
+test_hidden.py:229: AssertionError
+--- test_03_value_gaps_and_positions
+AssertionError: (Phrase(field='f', text='b the the the c', slop=0), 4)
+assert 0 == (4 == 4)
+ +  where 0 = count(Phrase(field='f', text='b the the the c', slop=0))
+ +    where count = <stratum.searcher.Searcher object at 0xffff8b904dd0>.count
+case = functools.partial(<function apart at 0xffff89e862a0>, 3, ['a b', 'c d'], 'b', 'c', 4)
+
+    @table(CASES_03)
+    def test_03_value_gaps_and_positions(case: Case) -> None:
+>       case()
+
+test_hidden.py:1230: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+gap = 3, values = ['a b', 'c d'], first = 'b', second = 'c', distance = 4
+
+    def apart(gap: int, values: list[str], first: str, second: str, distance: int) -> None:
+        """``second`` is exactly ``distance`` positions after ``first``."""
+        d = Duo({"f": Text(gap=gap, stopwords=frozenset({"the"}))})
+        d.put("k", {"f": values})
+        searcher = d.ix.searcher()
+        # §4: "stopwords are dropped, but the other tokens keep their positions": they measure a distance.
+        for n in (distance - 1, distance, distance + 1):
+            if n:
+                query = Phrase("f", first + " the" * (n - 1) + " " + second)
+>               assert searcher.count(query) == (n == distance), (query, distance)
+E               AssertionError: (Phrase(field='f', text='b the the the c', slop=0), 4)
+E               assert 0 == (4 == 4)
+E                +  where 0 = count(Phrase(field='f', text='b the the the c', slop=0))
+E                +    where count = <stratum.searcher.Searcher object at 0xffff8b904dd0>.count
+
+test_hidden.py:1155: AssertionError
+--- test_04_lengths_and_statistics
+AssertionError: assert {'k': 1.109035} == {'k': 0.871385}
+  
+  Differing items:
+  {'k': 1.109035} != {'k': 0.871385}
+  Use -v to get more diff
+case = <function synonyms_add_no_length at 0xffffb77a6840>
+
+    @table(CASES_04)
+    def test_04_lengths_and_statistics(case: Case) -> None:
+>       case()
+
+test_hidden.py:1423: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def synonyms_add_no_length() -> None:
+        # §3: "a position counts once however many terms are there" and "A term ... cannot be there twice."
+        d = Duo({"t": Text(synonyms={"a": ("b", "a", "b")})})
+        d.put("k", {"t": "a a"})
+        d.put("other", {"t": "c"})
+        for term in "ab":
+>           assert scores(d, Term("t", term)) == {"k": round(bm25(2, 1, 2, 2, 1.5), 6)}
+E           AssertionError: assert {'k': 1.109035} == {'k': 0.871385}
+E             
+E             Differing items:
+E             {'k': 1.109035} != {'k': 0.871385}
+E             Use -v to get more diff
+
+test_hidden.py:1277: AssertionError
+--- test_05_phrases
+AssertionError: (Phrase(field='f', text='a a', slop=1), Hit(key='k', score=0.791126, value=None), 0.5753641449035617)
+assert 0.791126 in {0.575364}
+ +  where 0.791126 = Hit(key='k', score=0.791126, value=None).score
+case = functools.partial(<function phrase_case at 0xffffa287b2e0>, 'a a', 'a a', 0, 1, 2)
+
+    @table(PHRASES)
+    def test_05_phrases(case: Case) -> None:
+>       case()
+
+test_hidden.py:1485: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1451: in phrase_case
+    same_scores(d.ix.searcher(), d.m.snapshot(), queries)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffffa47d2b70>
+snap = <model.Snapshot object at 0xffffa44636b0>
+queries = [Phrase(field='f', text='a a', slop=0), Phrase(field='f', text='a a', slop=0), Phrase(field='f', text='a a', slop=1)]
+
+    def same_scores(searcher: Answers, snap: Snapshot, queries: Sequence[Query]) -> None:
+        """§5: the score of every match, whatever the order."""
+        for query in queries:
+            weights = {d.key: weight for d, weight in snap.matching(query)}
+            for hit in members(searcher, snap, query):
+                weight = weights[hit.key]
+>               assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+E               AssertionError: (Phrase(field='f', text='a a', slop=1), Hit(key='k', score=0.791126, value=None), 0.5753641449035617)
+E               assert 0.791126 in {0.575364}
+E                +  where 0.791126 = Hit(key='k', score=0.791126, value=None).score
+
+test_hidden.py:241: AssertionError
+--- test_06_order_and_paging
+AssertionError: assert ['x0', 'x1', ...1', 'z2', ...] == ['z0', 'z1', ...1', 'y2', ...]
+  
+  At index 0 diff: 'x0' != 'z0'
+  Use -v to get more diff
+case = <function ties_keep_insertion_order at 0xffff91c874c0>
+
+    @table(CASES_06)
+    def test_06_order_and_paging(case: Case) -> None:
+>       case()
+
+test_hidden.py:1668: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def ties_keep_insertion_order() -> None:
+        # §5: "by descending score; equal scores in insertion order"
+        d = Duo()
+        names = [d.segment({f"{p}{i}": doc(0) for i in range(3)}) for p in "zyxw"]
+    
+        def order() -> list[str]:
+            return [h.key for h in d.ix.searcher().search(Term("body", "ant"), limit=EVERY)]
+    
+        start = [f"{p}{i}" for p in "zyxw" for i in range(3)]
+        assert order() == start
+        d.merge([names[2], names[0]])
+>       assert order() == start
+E       AssertionError: assert ['x0', 'x1', ...1', 'z2', ...] == ['z0', 'z1', ...1', 'y2', ...]
+E         
+E         At index 0 diff: 'x0' != 'z0'
+E         Use -v to get more diff
+
+test_hidden.py:1503: AssertionError
+--- test_07_buffer_and_replacement
+AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a', score=0.0, value=None), Hit(key='b', score=0.0, value=None)])
+assert ['a', 'b'] == ['b']
+  
+  At index 0 diff: 'a' != 'b'
+  Left contains one more item: 'b'
+  Use -v to get more diff
+case = <function numbers_in_the_buffer at 0xffffa52b0c20>
+
+    @table(CASES_07)
+    def test_07_buffer_and_replacement(case: Case) -> None:
+>       case()
+
+test_hidden.py:1796: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:1770: in numbers_in_the_buffer
+    d.check()
+test_hidden.py:833: in check
+    same_documents(searcher, snap, queries)
+test_hidden.py:264: in same_documents
+    members(searcher, snap, query)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+searcher = <stratum.searcher.Searcher object at 0xffffa6d8b950>
+snap = <model.Snapshot object at 0xffffa6c95070>
+query = Range(field='n', low=1, high=3)
+
+    def members(searcher: Answers, snap: Snapshot, query: Query) -> list[Hit]:
+        """§4: which documents match, whatever their scores and order."""
+        hits = searcher.search(query, limit=EVERY)
+>       assert sorted(h.key for h in hits) == sorted(d.key for d, _ in snap.matching(query)), (query, hits)
+E       AssertionError: (Range(field='n', low=1, high=3), [Hit(key='a', score=0.0, value=None), Hit(key='b', score=0.0, value=None)])
+E       assert ['a', 'b'] == ['b']
+E         
+E         At index 0 diff: 'a' != 'b'
+E         Left contains one more item: 'b'
+E         Use -v to get more diff
+
+test_hidden.py:229: AssertionError
+--- test_08_searchers_are_pictures
+AssertionError: assert [[Hit(key='a0...one)], 4, ...] == [[Hit(key='a0...one)], 4, ...]
+  
+  At index 8 diff: [Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)] != [Hit(key='a2', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)]
+  Use -v to get more diff
+case = <function changed_before_and_after at 0xffffa6661760>
+
+    @table(CASES_08)
+    def test_08_searchers_are_pictures(case: Case) -> None:
+>       case()
+
+test_hidden.py:2004: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def changed_before_and_after() -> None:
+        # §8: "nothing changes it afterwards", also where the same segment had changes before
+        d = Duo()
+        three(d)
+        d.ix.set_number("a0", "n", 5)
+        d.ix.delete("a1")
+        searcher = d.ix.searcher()
+        before = record(searcher)
+        d.ix.set_number("a0", "n", 6)
+        d.ix.set_number("a2", "n", 7)
+        d.ix.delete("a3")
+>       assert record(searcher) == before
+E       AssertionError: assert [[Hit(key='a0...one)], 4, ...] == [[Hit(key='a0...one)], 4, ...]
+E         
+E         At index 8 diff: [Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)] != [Hit(key='a2', score=0.0, value=None), Hit(key='b1', score=0.0, value=None), Hit(key='b2', score=0.0, value=None), Hit(key='c2', score=0.0, value=None)]
+E         Use -v to get more diff
+
+test_hidden.py:1987: AssertionError
+--- test_09_facets_and_copies
+AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}
+  
+  Omitting 1 identical items, use -vv to show
+  Differing items:
+  {'y': 3} != {'y': 2}
+  Use -v to get more diff
+case = <function facet_once_per_document at 0xffffadcb1a80>
+
+    @table(CASES_09)
+    def test_09_facets_and_copies(case: Case) -> None:
+>       case()
+
+test_hidden.py:2222: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def facet_once_per_document() -> None:
+        # §5: "A document counts once per value."
+        d = Duo()
+        d.put("a", {"tag": ["x", "x"], "tags": ["x", "y"]})
+        d.put("b", {"tags": ["y", "y"]})
+>       assert facets(d) == {"x": 1, "y": 2}
+E       AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'y': 3} != {'y': 2}
+E         Use -v to get more diff
+
+test_hidden.py:2042: AssertionError
+--- test_10_commits_and_crashes
+stratum.api.StorageError: no such file: seg-5
+case = functools.partial(<function captured at 0xffff965222a0>, [<function merge_twice at 0xffff96522200>])
+
+    @table(CASES_10)
+    def test_10_commits_and_crashes(case: Case) -> None:
+>       case()
+
+test_hidden.py:2644: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:2248: in captured
+    d.check_crash()
+test_hidden.py:839: in check_crash
+    index = self.opened(self.d.crash(), generation)
+test_hidden.py:432: in opened
+    index = Index.open(directory, self.schema, self.config, generation=generation)
+../solution-zptnx52k/stratum/index.py:67: in open
+    return cls(directory, Analyzer(schema), config, commits.load(directory, generation))
+../solution-zptnx52k/stratum/commit.py:118: in load
+    segment = Segment.decode(name, directory.read(name))
+test_hidden.py:89: in read
+    return super().read(name)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Spy object at 0xffff97f1ed80>, name = 'seg-5'
+
+    def read(self, name: str) -> bytes:
+        self.operations += 1
+        if name not in self._files:
+>           raise StorageError(f"no such file: {name}")
+E           stratum.api.StorageError: no such file: seg-5
+
+../solution-zptnx52k/stratum/directory.py:44: StorageError
+--- test_11_failed_calls_change_nothing
+AssertionError: assert {'seg-1': (2,...eg-5': (2, 1)} == {'seg-1': (2,...eg-5': (2, 2)}
+  
+  Omitting 3 identical items, use -vv to show
+  Differing items:
+  {'seg-5': (2, 1)} != {'seg-5': (2, 2)}
+  Use -v to get more diff
+self = <test_hidden.Duo object at 0xffffa7395850>
+real = functools.partial(<bound method Index.put of <stratum.index.Index object at 0xffffa7193290>>, 'e1', {'title': 'cat', 'body': ['the quick fox fox', 'fox'], 'tag': 'green', 'n': 3})
+
+    def _call[T](
+        self, real: Callable[[], T], *, keeps: bool = False, limit: int | None = 0
+    ) -> tuple[T] | None:
+        """Run a call, with the armed failure if there is one. None if it failed."""
+        before = self.solid()
+        fired = self.d.fired
+        if self.fail is not None:
+            self.d.fail_after(self.fail)
+            self.fail = None
+        start = meter.decoded
+        out: tuple[T] | None = None
+        try:
+>           out = (real(),)
+
+test_hidden.py:510: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../solution-zptnx52k/stratum/index.py:77: in put
+    self.flush()
+../solution-zptnx52k/stratum/index.py:124: in flush
+    commits.write_segment(self._directory, self._names, segment)
+../solution-zptnx52k/stratum/commit.py:55: in write_segment
+    directory.write(name, segment.encode())
+test_hidden.py:92: in write
+    self._watched(partial(super().write, name, data))
+test_hidden.py:114: in _watched
+    operation()
+../solution-zptnx52k/stratum/directory.py:49: in write
+    self._step(f"write {name}")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Spy object at 0xffffa7143920>, what = 'write seg-7'
+
+    def _step(self, what: str) -> None:
+        self.operations += 1
+        if self._countdown is None:
+            return
+        if self._countdown == 0:
+            self._countdown = None
+>           raise StorageError(f"no space left on device: {what}")
+E           stratum.api.StorageError: no space left on device: write seg-7
+
+../solution-zptnx52k/stratum/directory.py:88: StorageError
+
+During handling of the above exception, another exception occurred:
+
+case = functools.partial(<function call_fails at 0xffffa55a3a60>, 'put_flushing', False)
+
+    @table(CASES_11)
+    def test_11_failed_calls_change_nothing(case: Case) -> None:
+>       case()
+
+test_hidden.py:2989: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:2761: in call_fails
+ 
+--- test_12_files_and_holds
+AssertionError: (25, 'n', ['0-579', '0-682'])
+assert not {'0-579', '0-682'}
+case = <function series_long at 0xffffac6a9b20>
+
+    @table(CASES_12)
+    def test_12_files_and_holds(case: Case) -> None:
+>       case()
+
+test_hidden.py:3648: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:3449: in series_long
+    series.commit(check=i % 10 == 9)
+test_hidden.py:3331: in commit
+    self._published(self.d.d.written - before, check)
+test_hidden.py:3375: in _published
+    self.check_state()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Series object at 0xffffaca17320>
+
+    def check_state(self) -> None:
+        """§7: a crash leaves the last commit and all held ones, complete."""
+        for generation in {self.d.m.last, *self.d.m.held}:
+            docs = self.d.m.commits[generation]
+            searcher = self.d.opened(self.d.d.crash(), generation).searcher()
+            assert searcher.count(Bool()) == len(docs), (generation, len(docs))
+            for name in ("n", "m"):
+                hits = searcher.search(Bool(), limit=EVERY, sort=(name, "asc"))
+                wanted = {d.key: d.numbers.get(name) for d in docs}
+                got = {h.key: h.value for h in hits}
+                wrong = {k for k in got.keys() | wanted.keys() if got.get(k, "gone") != wanted.get(k, "gone")}
+>               assert not wrong, (generation, name, sorted(wrong)[:5])
+E               AssertionError: (25, 'n', ['0-579', '0-682'])
+E               assert not {'0-579', '0-682'}
+
+test_hidden.py:3388: AssertionError
+--- test_13_work
+AssertionError: work 8585, limit 4000 (§9): searcher()
+assert 8585 <= 4000
+case = <function searcher_after_changes at 0xffff941940e0>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4707: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4118: in searcher_after_changes
+    searcher = o.searcher()
+test_hidden.py:3806: in searcher
+    return within(2000 + 500 * self.segments(), self.ix.searcher, "searcher()")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 4000
+call = <bound method Index.searcher of <stratum.index.Index object at 0xffff92ca2720>>
+what = 'searcher()'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 8585, limit 4000 (§9): searcher()
+E       assert 8585 <= 4000
+
+test_hidden.py:3690: AssertionError
+--- test_14_decoded_blocks
+AssertionError: ({'seg-1': (48, 40), 'seg-2': (32, 32), 'seg-3': (2, 2)}, {'seg-3': (2, 2), 'seg-4': (73, 73)})
+assert (1 <= 1 and 73 == 72)
+ +  where 1 = len([(73, 73)])
+ +  and   73 = sum(<generator object Duo.finish.<locals>.<genexpr> at 0xffff7fd1fe00>)
+case = <function quiet_calls at 0xffff7e286020>
+
+    @table(CASES_14)
+    def test_14_decoded_blocks(case: Case) -> None:
+>       case()
+
+test_hidden.py:5268: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4831: in quiet_calls
+    d.finish(second)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Duo object at 0xffff7fcc9f40>
+o = Merging(merge=<stratum.merge.Merge object at 0xffff7fc24920>, names=['seg-1', 'seg-2'], docs=73, at_begin={1, 2, 4, 5,... 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82}, open=False, ran=True)
+
+    def finish(self, o: Merging) -> bool:
+        if not o.open or not o.ran:
+            self.raises(MergeError, partial(self.ix.finish_merge, o.merge))
+            return False
+        before = self.segs()
+        if self._call(partial(self.ix.finish_merge, o.merge)) is None:
+            return False
+        o.open = False
+        self.dirty = True
+        after = self.segs()
+        # §6: "replaces the segments by at most one new segment, with the live count that the old ones
+        # had together at this moment, and with no more docs than were live in them at begin_merge."
+        assert not set(o.names) & set(after)
+        fresh = [after[n] for n in set(after) - set(before)]
+        live = sum(before[n][1] for n in o.names)
+>       assert len(fresh) <= 1 and sum(s[1] for s in fresh) == live, (before, after)
+E       AssertionError: ({'seg-1': (48, 40), 'seg-2': (32, 32), 'seg-3': (2, 2)}, {'seg-3': (2, 2), 'seg-4': (73, 73)})
+E       assert (1 <= 1 and 73 == 72)
+E        +  where 1 = len([(73, 73)])
+E        +  and   73 = sum(<generator object Duo.finish.<locals>.<genexpr> at 0xffff7fd1fe00>)
+
+test_hidden.py:677: AssertionError
+--- test_15_random_programs
+Failed: HIDDEN_SEED=1, program 0. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 5574, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 5564, in run_program
+    d.check()
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 831, in check
+    compare(searcher, snap, queries, full=full)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 340, in compare
+    same_hits(searcher, snap, query)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 305, in same_hits
+    check_hits(full, snap, query, sort, scores=scores)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 283, in check_hits
+    assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)
+AssertionError: (Term(field='t', text='a'), Hit(key='k8', score=0.540281, value=None), 0.4868465841491676)
+assert 0.540281 in {0.486847}
+ +  where 0.540281 = Hit(key='k8', score=0.540281, value=None).score
+HIDDEN_SEED=1, program 0. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])
+Traceback (most recent call last):
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 5574, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 5564, in run_program
+    d.check()
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 831, in check
+    compare(searcher, snap, queries, full=full)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 340, in compare
+    same_hits(searcher, snap, query)
+  File "/tmp/grade-jvg0620n/hidden-ha7kz4pt/test_hidden.py", line 305, in same_hits
+    check_hits(full, 

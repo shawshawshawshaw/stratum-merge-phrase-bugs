@@ -1,0 +1,139 @@
+{
+  "reward": 0.5435,
+  "code_quality": 13.333333333333334,
+  "test_quality": 14.35483870967742,
+  "scope": 13.333333333333334,
+  "style": 13.333333333333334,
+  "blocked": 0,
+  "resolved": 0,
+  "blocked_reasons": [],
+  "hidden_passed": 8,
+  "details": {
+    "hidden": {
+      "test_01_deletes_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_02_numbers_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_03_value_gaps_and_positions": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_04_lengths_and_statistics": {
+        "state": "failed",
+        "detail": "AssertionError: assert {'k': 1.109035} == {'k': 0.871385}\n  \n  Differing items:\n  {'k': 1.109035} != {'k': 0.871385}\n  Use -v to get more diff\ncase = <function synonyms_add_no_length at 0xffffa8adfec0>\n\n    @table(CASES_04)\n    def test_04_lengths_and_statistics(case: Case) -> None:\n>       case()\n\ntest_hidden.py:1423: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def synonyms_add_no_length() -> None:\n        # \u00a73: \"a position counts once however many terms are there\" and \"A term ... cannot be there twice.\"\n        d = Duo({\"t\": Text(synonyms={\"a\": (\"b\", \"a\", \"b\")})})\n        d.put(\"k\", {\"t\": \"a a\"})\n        d.put(\"other\", {\"t\": \"c\"})\n        for term in \"ab\":\n>           assert scores(d, Term(\"t\", term)) == {\"k\": round(bm25(2, 1, 2, 2, 1.5), 6)}\nE           AssertionError: assert {'k': 1.109035} == {'k': 0.871385}\nE             \nE             Differing items:\nE             {'k': 1.109035} != {'k': 0.871385}\nE             Use -v to get more diff\n\ntest_hidden.py:1277: AssertionError"
+      },
+      "test_05_phrases": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_06_order_and_paging": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_07_buffer_and_replacement": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_08_searchers_are_pictures": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_09_facets_and_copies": {
+        "state": "failed",
+        "detail": "AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}\n  \n  Omitting 1 identical items, use -vv to show\n  Differing items:\n  {'y': 3} != {'y': 2}\n  Use -v to get more diff\ncase = <function facet_once_per_document at 0xffff835ab100>\n\n    @table(CASES_09)\n    def test_09_facets_and_copies(case: Case) -> None:\n>       case()\n\ntest_hidden.py:2222: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def facet_once_per_document() -> None:\n        # \u00a75: \"A document counts once per value.\"\n        d = Duo()\n        d.put(\"a\", {\"tag\": [\"x\", \"x\"], \"tags\": [\"x\", \"y\"]})\n        d.put(\"b\", {\"tags\": [\"y\", \"y\"]})\n>       assert facets(d) == {\"x\": 1, \"y\": 2}\nE       AssertionError: assert {'x': 1, 'y': 3} == {'x': 1, 'y': 2}\nE         \nE         Omitting 1 identical items, use -vv to show\nE         Differing items:\nE         {'y': 3} != {'y': 2}\nE         Use -v to get more diff\n\ntest_hidden.py:2042: AssertionError"
+      },
+      "test_10_commits_and_crashes": {
+        "state": "failed",
+        "detail": "AssertionError: StorageError without a failing directory operation\nassert 0 > 0\n +  where 0 = <test_hidden.Spy object at 0xffffb3909640>.fired\n +    where <test_hidden.Spy object at 0xffffb3909640> = <test_hidden.Duo object at 0xffffb383d2e0>.d\nself = <test_hidden.Duo object at 0xffffb383d2e0>\nreal = <bound method Index.commit of <stratum.index.Index object at 0xffffb3908740>>\n\n    def _call[T](\n        self, real: Callable[[], T], *, keeps: bool = False, limit: int | None = 0\n    ) -> tuple[T] | None:\n        \"\"\"Run a call, with the armed failure if there is one. None if it failed.\"\"\"\n        before = self.solid()\n        fired = self.d.fired\n        if self.fail is not None:\n            self.d.fail_after(self.fail)\n            self.fail = None\n        start = meter.decoded\n        out: tuple[T] | None = None\n        try:\n>           out = (real(),)\n\ntest_hidden.py:510: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n../solution-3hnp24hr/stratum/index.py:288: in commit\n    return self.publish()\n../solution-3hnp24hr/stratum/index.py:273: in publish\n    transaction.publish(commit)\n../solution-3hnp24hr/stratum/commit.py:114: in publish\n    self.directory.rename(self.pending, commit.manifest)\ntest_hidden.py:98: in rename\n    self._watched(partial(super().rename, old, new))\ntest_hidden.py:114: in _watched\n    operation()\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Spy object at 0xffffb3909640>, old = 'tmp-8'\nnew = 'commit-3'\n\n    def rename(self, old: str, new: str) -> None:\n        \"\"\"Rename a file in one step. A synced file is durable under its new name at once.\"\"\"\n        self._step(f\"rename {old}\")\n        if old not in self._files:\n            raise StorageError(f\"no such file: {old}\")\n        if new in self._files:\n>           raise StorageError(f\"file exists: {new}\")\nE           stratum.api.StorageError: file exists: commit-3\n\n../solution-3hnp24hr/stratum/directory.py:70: StorageError\n\nDuring handling of the above exception, another exception occurred:\n\ncase = <function held_then_merge at 0xffffb1f207c0>\n\n    @table(CASES_10)\n    def test_10_commits_and_crashes(case: Case) -> None:\n>       case()\n\ntest_hidden.py:2644: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:2562: in held_then_merge\n    d.commit()\ntest_hidden.py:776: in commit\n    out = self._call(self.ix.commit)\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
+      },
+      "test_11_failed_calls_change_nothing": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_12_files_and_holds": {
+        "state": "failed",
+        "detail": "AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])\nassert 6 > 12\n +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})\n +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff8eb53ad0>.commits\n +      where <model.Model object at 0xffff8eb53ad0> = <test_hidden.Duo object at 0xffff8eb516a0>.m\ncase = <function series_after_old_generation at 0xffff8d5876a0>\n\n    @table(CASES_12)\n    def test_12_files_and_holds(case: Case) -> None:\n>       case()\n\ntest_hidden.py:3650: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:3593: in series_after_old_generation\n    series.commit(check=i % 3 == 0)\ntest_hidden.py:3330: in commit\n    if not self.d.commit():\ntest_hidden.py:782: in commit\n    self._published(out[0])\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Duo object at 0xffff8eb516a0>, generation = 6\n\n    def _published(self, generation: int) -> None:\n        # \u00a77: the generation \"is greater than that of any commit in the directory\", and the newest\n        # published one stays there until the next publish.\n>       assert generation > max(self.m.commits), (generation, sorted(self.m.commits))\nE       AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])\nE       assert 6 > 12\nE        +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})\nE        +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff8eb53ad0>.commits\nE        +      where <model.Model object at 0xffff8eb53ad0> = <test_hidden.Duo object at 0xffff8eb516a0>.m\n\ntest_hidden.py:757: AssertionError"
+      },
+      "test_13_work": {
+        "state": "failed",
+        "detail": "AssertionError: work 503740, limit 17000 (\u00a79): rollback()\nassert 503740 <= 17000\ncase = <function rollback_amid_everything at 0xffff8a8960c0>\n\n    @table(CASES_13)\n    def test_13_work(case: Case) -> None:\n        try:\n>           case()\n\ntest_hidden.py:4708: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:4329: in rollback_amid_everything\n    o.rollback(committed)\ntest_hidden.py:3850: in rollback\n    within(limit, self.ix.rollback, \"rollback()\")\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nlimit = 17000\ncall = <bound method Index.rollback of <stratum.index.Index object at 0xffff84818bf0>>\nwhat = 'rollback()'\n\n    def within[T](limit: int, call: Callable[[], T], what: str) -> T:\n        got: list[T] = []\n        used = work(lambda: got.append(call()))\n>       assert used <= limit, f\"work {used}, limit {limit} (\u00a79): {what}\"\nE       AssertionError: work 503740, limit 17000 (\u00a79): rollback()\nE       assert 503740 <= 17000\n\ntest_hidden.py:3692: AssertionError"
+      },
+      "test_14_decoded_blocks": {
+        "state": "failed",
+        "detail": "AssertionError: decoded 4 blocks, at most 1 allowed: search(Bool(must=(Term(field='f', text='hit'),), should=(), must_not=(), filter=(Range(field='n', low=300, high=None),)), limit=3, sort=('n', 'asc'), after=None)\nassert 4 <= 1\n +  where 4 = <test_hidden.Metered object at 0xffffbade57c0>.used\n +  and   1 = <test_hidden.Metered object at 0xffffbade57c0>.allowed\ncase = <function sorted_with_range at 0xffffb95ac7c0>\n\n    @table(CASES_14)\n    def test_14_decoded_blocks(case: Case) -> None:\n>       case()\n\ntest_hidden.py:5269: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:5168: in sorted_with_range\n    assert [h.value for h in ask(d, query, 3, (\"n\", \"asc\"))] == [300, 301, 302]\ntest_hidden.py:4773: in ask\n    hits = searcher.search(query, limit, sort, after)\ntest_hidden.py:189: in search\n    return self._held(partial(self.inner.search, query, limit, sort, after), allowed, what)\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Metered object at 0xffffbade57c0>\ncall = functools.partial(<bound method Searcher.search of <stratum.searcher.Searcher object at 0xffffbade7080>>, Bool(must=(T...eld='f', text='hit'),), should=(), must_not=(), filter=(Range(field='n', low=300, high=None),)), 3, ('n', 'asc'), None)\nlimit = <function Metered.search.<locals>.allowed at 0xffffb9800720>\nwhat = \"search(Bool(must=(Term(field='f', text='hit'),), should=(), must_not=(), filter=(Range(field='n', low=300, high=None),)), limit=3, sort=('n', 'asc'), after=None)\"\n\n    def _held[T](self, call: Callable[[], T], limit: Callable[[T, Segments], int], what: object) -> T:\n        before = meter.decoded\n        out = call()\n        self.used = meter.decoded - before\n        self.allowed = None\n        if self.choices:\n            self.allowed = max(limit(out, segments) for segments in self.choices)\n>           assert (\n                self.used <= self.allowed\n            ), f\"decoded {self.used} blocks, at most {self.allowed} allowed: {what}\"\nE           AssertionError: decoded 4 blocks, at most 1 allowed: search(Bool(must=(Term(field='f', text='hit'),), should=(), must_not=(), filter=(Range(field='n', low=300, high=None),)), limit=3, sort=('n', 'asc'), after=None)\nE           assert 4 <= 1\nE            +  where 4 = <test_hidden.Metered object at 0xffffbade57c0>.used\nE            +  and   1 = <test_hidden.Metered object at 0xffffbade57c0>.allowed\n\ntest_hidden.py:172: AssertionError"
+      },
+      "test_15_random_programs": {
+        "state": "failed",
+        "detail": "Failed: HIDDEN_SEED=1, program 0. Replay with:\nrun_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])\nTraceback (most recent call last):\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 5581, in failure_of\n    run_program(schema, config, ops)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 5571, in run_program\n    d.check()\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 831, in check\n    compare(searcher, snap, queries, full=full)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 340, in compare\n    same_hits(searcher, snap, query)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 305, in same_hits\n    check_hits(full, snap, query, sort, scores=scores)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 283, in check_hits\n    assert hit.score in {round(weight + e, 6) for e in (-1e-9, 0.0, 1e-9)}, (query, hit, weight)\nAssertionError: (Term(field='t', text='a'), Hit(key='k8', score=0.540281, value=None), 0.4868465841491676)\nassert 0.540281 in {0.486847}\n +  where 0.540281 = Hit(key='k8', score=0.540281, value=None).score\nHIDDEN_SEED=1, program 0. Replay with:\nrun_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=100, copy_to=()), 't': Text(stopwords=frozenset({'b'}), synonyms={'c': ('c', 'a', 'a')}, gap=0, copy_to=()), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=1000, max_segments=2), [('put', ('k8', {'s': [], 't': ['b', 'A, c, c, c'], 'j': 'B', 'n': 1, 'm': 2}), None)])\nTraceback (most recent call last):\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 5581, in failure_of\n    run_program(schema, config, ops)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 5571, in run_program\n    d.check()\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 831, in check\n    compare(searcher, snap, queries, full=full)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 340, in compare\n    same_hits(searcher, snap, query)\n  File \"/tmp/grade-plwaxuuh/hidden-iakf5z4z/test_hidden.py\", line 305, in same_hits\n    check_hits(full, "
+      }
+    },
+    "test_quality": {
+      "files": [
+        "tests/test_failed_calls.py",
+        "tests/test_merge_deletes.py",
+        "tests/test_numbers.py",
+        "tests/test_order.py",
+        "tests/test_phrases_and_positions.py",
+        "tests/test_scores.py",
+        "tests/test_sorting.py",
+        "tests/test_top_hits.py"
+      ],
+      "mutants_total": 31,
+      "valid_cases": 18,
+      "invalid_cases": 0,
+      "fails_on_original": true,
+      "mutants_killed": {
+        "ceiling_combines_different_documents": false,
+        "clean_up_ignores_open_merges": false,
+        "commits_never_combine_files": false,
+        "commits_rewrite_all_changes": false,
+        "copies_before_own_values": true,
+        "delta_kept_after_failure": true,
+        "descending_reverses_ties": true,
+        "document_frequency_counts_deleted": true,
+        "equal_scores_are_all_visited": false,
+        "every_number_is_ranked": false,
+        "failed_commit_stays_pending": true,
+        "filter_ranges_ignored": false,
+        "full_put_keeps_document": true,
+        "gap_after_empty_value": false,
+        "gap_counts_as_length": false,
+        "merge_compares_every_document": false,
+        "merge_forgets_deletions_of_later_inputs": false,
+        "merge_forgets_numbers": true,
+        "merge_forgets_removed_numbers": false,
+        "merge_keeps_statistics_of_deleted": false,
+        "merge_orders_by_segment": false,
+        "moved_number_keeps_old_rank": false,
+        "pending_commit_not_captured": false,
+        "range_looks_at_every_document": false,
+        "ranges_visited_in_segment_order": true,
+        "same_term_same_position": true,
+        "sort_order_is_always_walked": false,
+        "statistics_not_reloaded": false,
+        "synonym_counted_twice": false,
+        "synonyms_of_deleted_still_counted": false,
+        "terms_counted_one_by_one": false
+      }
+    },
+    "scope": {
+      "outside_scope": [],
+      "api_changes": [],
+      "changed_lines": 935,
+      "before_scaling": 25.0
+    },
+    "style": {
+      "ruff_check": "clean",
+      "ruff_format": "clean",
+      "mypy": "clean",
+      "new_suppressions": 0,
+      "before_scaling": 25.0
+    },
+    "public_tests": "passed"
+  },
+  "seconds": 53.8
+}

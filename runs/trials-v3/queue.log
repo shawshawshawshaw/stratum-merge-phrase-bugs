@@ -1,0 +1,3 @@
+gpt-6.1-sol-1 valid {'reward': 0.976, 'code_quality': 25.0, 'test_quality': 22.6, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+gpt-6.1-sol-2 valid {'reward': 0.982, 'code_quality': 25.0, 'test_quality': 23.2, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+not started: ['gpt-6.1-sol']

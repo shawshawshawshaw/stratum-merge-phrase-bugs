@@ -1,0 +1,14 @@
+# A document is deleted while segments are being merged.
+put 1 {"title": "red fox"}
+flush
+put 2 {"title": "red lake"}
+flush
+merge begin m
+merge run m
+delete 1
+search term title red
+merge finish m
+search term title red
+commit
+reopen
+get 1

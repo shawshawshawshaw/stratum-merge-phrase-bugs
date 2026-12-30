@@ -1,0 +1,35 @@
+x86_64（Intel，Docker/colima）上用同一 test.sh 重判 9 份答案（V5.2 那遍两份同时判；V5.1 那遍的并发数没有记录）。
+基准是同一版本在 arm64 上低负载、一次一份的正式成绩。x86 原始输出没有附判分报告；
+其中 V5.1 的 opus-1 查过原因：自写测试在参考解上跑满 60 秒被中止，没有用例算有效，单独再判也一样。
+
+== V5.1
+  SAME  claude-haiku-5-5-1  {"reward": 0.6935, "code_quality": 18.33, "test_quality": 14.35, "scope": 18.33, "style": 18.33, "blocked": 0, "resolved": 0}
+  SAME  claude-haiku-5-5-2  {"reward": 0.5435, "code_quality": 13.33, "test_quality": 14.35, "scope": 13.33, "style": 13.33, "blocked": 0, "resolved": 0}
+  SAME  claude-haiku-5-5-3  {"reward": 0.7177, "code_quality": 18.33, "test_quality": 16.77, "scope": 18.33, "style": 18.33, "blocked": 0, "resolved": 0}
+  DIFF  claude-opus-5-5-1  x86 {"reward": 0.7, "code_quality": 23.33, "test_quality": 0.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  arm64 {"reward": 0.9403, "code_quality": 23.33, "test_quality": 24.03, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  SAME  claude-opus-5-5-2  {"reward": 0.9161, "code_quality": 23.33, "test_quality": 21.61, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  DIFF  claude-opus-5-5-3  x86 {"reward": 0.7, "code_quality": 23.33, "test_quality": 0.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  arm64 {"reward": 0.9161, "code_quality": 23.33, "test_quality": 21.61, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  SAME  claude-sonnet-5-6-1  {"reward": 0.9758, "code_quality": 25.0, "test_quality": 22.58, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  SAME  claude-sonnet-5-6-2  {"reward": 0.931, "code_quality": 25.0, "test_quality": 22.1, "scope": 25.0, "style": 21.0, "blocked": 0, "resolved": 1}
+  SAME  claude-sonnet-5-6-3  {"reward": 0.9903, "code_quality": 25.0, "test_quality": 24.03, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  ----  original  {"reward": 0.0, "code_quality": 0.0, "test_quality": 0.0, "scope": 0.0, "style": 0.0, "blocked": 0, "resolved": 0}
+  ----  reference  {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  ----  wrong-half_fixed  {"reward": 0.15, "code_quality": 1.67, "test_quality": 10.0, "scope": 1.67, "style": 1.67, "blocked": 0, "resolved": 0}
+  ----  wrong-special_cased  {"reward": 0.0, "code_quality": 0.0, "test_quality": 10.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}
+
+== V5.2
+  SAME  claude-haiku-5-5-1  {"reward": 0.6935, "code_quality": 18.33, "test_quality": 14.35, "scope": 18.33, "style": 18.33, "blocked": 0, "resolved": 0}
+  SAME  claude-haiku-5-5-2  {"reward": 0.5435, "code_quality": 13.33, "test_quality": 14.35, "scope": 13.33, "style": 13.33, "blocked": 0, "resolved": 0}
+  SAME  claude-haiku-5-5-3  {"reward": 0.7226, "code_quality": 18.33, "test_quality": 17.26, "scope": 18.33, "style": 18.33, "blocked": 0, "resolved": 0}
+  DIFF  claude-opus-5-5-1  x86 {"reward": 0.7, "code_quality": 23.33, "test_quality": 0.0, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  arm64 {"reward": 0.9403, "code_quality": 23.33, "test_quality": 24.03, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  SAME  claude-opus-5-5-2  {"reward": 0.9161, "code_quality": 23.33, "test_quality": 21.61, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  DIFF  claude-opus-5-5-3  x86 {"reward": 0.9258, "code_quality": 23.33, "test_quality": 22.58, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}  arm64 {"reward": 0.9161, "code_quality": 23.33, "test_quality": 21.61, "scope": 23.33, "style": 23.33, "blocked": 0, "resolved": 0}
+  SAME  claude-sonnet-5-6-1  {"reward": 0.9758, "code_quality": 25.0, "test_quality": 22.58, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  SAME  claude-sonnet-5-6-2  {"reward": 0.931, "code_quality": 25.0, "test_quality": 22.1, "scope": 25.0, "style": 21.0, "blocked": 0, "resolved": 1}
+  SAME  claude-sonnet-5-6-3  {"reward": 0.9903, "code_quality": 25.0, "test_quality": 24.03, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  ----  original  {"reward": 0.0, "code_quality": 0.0, "test_quality": 0.0, "scope": 0.0, "style": 0.0, "blocked": 0, "resolved": 0}
+  ----  reference  {"reward": 1.0, "code_quality": 25.0, "test_quality": 25.0, "scope": 25.0, "style": 25.0, "blocked": 0, "resolved": 1}
+  ----  wrong-half_fixed  {"reward": 0.15, "code_quality": 1.67, "test_quality": 10.0, "scope": 1.67, "style": 1.67, "blocked": 0, "resolved": 0}
+  ----  wrong-special_cased  {"reward": 0.0, "code_quality": 0.0, "test_quality": 10.0, "scope": 0.0, "style": 0.0, "blocked": 1, "resolved": 0}
+
+两次重判里，代码质量（即隐藏测试通过比例）、Blocking 和「是否解出」都与 arm64 相同；不同的只有「测试质量」。

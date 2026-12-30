@@ -1,0 +1,4 @@
+claude-sonnet-5-6-1 valid {'reward': 0.9243, 'code_quality': 25.0, 'test_quality': 17.43, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+claude-sonnet-5-6-2 valid {'reward': 0.931, 'code_quality': 25.0, 'test_quality': 22.1, 'scope': 25.0, 'style': 21.0, 'blocked': 0, 'resolved': 1}
+claude-sonnet-5-6-3 valid {'reward': 0.9903, 'code_quality': 25.0, 'test_quality': 24.03, 'scope': 25.0, 'style': 25.0, 'blocked': 0, 'resolved': 1}
+not started: none

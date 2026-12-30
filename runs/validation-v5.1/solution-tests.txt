@@ -1,0 +1,33 @@
+reference: 55 passed in 2.35s 
+ceiling_combines_different_documents: test_the_ceiling_is_that_of_one_document 1 failed, 54 passed in 2.38s 
+clean_up_ignores_open_merges: <tmp>:61: stratum.api.StorageError: no such file: seg-5 test_a_commit_between_run_and_finish_keeps_the_merged_file 1 failed, 54 passed in 2.42s 
+original: test_equal_scores test_narrow_ranges test_a_series_of_small_commits 45 failed, 10 passed in 2.92s 
+commits_never_combine_files: <tmp>:191: AssertionError: assert 17 <= ((3 + 2) + 11.966144913345602) test_a_series_of_small_commits 1 failed, 54 passed in 1.27s 
+commits_rewrite_all_changes: test_a_series_of_small_commits 1 failed, 54 passed in 1.69s 
+copies_before_own_values: <tmp>:192: AssertionError: assert [] == ['a'] test_own_values_come_before_copies 1 failed, 54 passed in 2.06s 
+delta_kept_after_failure: <tmp>:61: stratum.api.StorageError: no such file: del-6 test_a_failed_call_changes_nothing[commit] test_a_failed_call_changes_nothing[prepare] 2 failed, 53 passed in 2.21s 
+descending_reverses_ties: <tmp>:168: AssertionError: assert ['3004', '300..., '5', '3000'] == ['3004', '300...3001', '3000'] test_equal_numbers_keep_insertion_order_in_both_directions test_narrow_ranges 2 failed, 53 passed in 2.19s 
+document_frequency_counts_deleted: test_deletions_change_statistics_without_decoding test_deletions_during_a_merge_change_statistics test_a_searcher_keeps_its_statistics 7 failed, 48 passed in 2.12s 
+equal_scores_are_all_visited: test_equal_scores 1 failed, 54 passed in 2.59s 
+every_number_is_ranked: test_the_first_hits_by_number test_a_rare_term_late_in_the_order test_narrow_ranges 3 failed, 52 passed in 2.70s 
+failed_commit_stays_pending: <tmp>:331: AssertionError: assert (SegmentInfo(...cs=1, live=1)) == (SegmentInfo(...cs=2, live=2)) test_a_failed_call_changes_nothing[commit] 1 failed, 54 passed in 2.15s 
+filter_ranges_ignored: test_only_ranges_that_can_match_are_decoded 1 failed, 54 passed in 2.16s 
+full_put_keeps_document: <tmp>:332: AssertionError: assert [Hit(key='a',...ue=None), ...] == [Hit(key='a',..., value=None)] test_a_failed_call_changes_nothing[put] 1 failed, 54 passed in 2.33s 
+gap_after_empty_value: <tmp>:118: AssertionError: assert [] == ['a'] test_gaps_lie_between_values_with_tokens 1 failed, 54 passed in 2.52s 
+gap_counts_as_length: <tmp>:135: AssertionError: assert [Hit(key='b',..., value=None)] == [Hit(key='b',..., value=None)] test_lengths_leave_out_gaps_and_stopwords 1 failed, 54 passed in 2.57s 
+merge_compares_every_document: test_finishing_a_merge 1 failed, 54 passed in 2.62s 
+merge_forgets_deletions_of_later_inputs: test_deletions_during_a_merge_stay[True] test_deletions_during_a_merge_stay[False] test_a_merge_finishes_when_nothing_is_left_of_its_segments 3 failed, 52 passed in 2.29s 
+merge_forgets_numbers: <tmp>:99: AssertionError: assert [{'f': ['x'],...'x'], 'n': 2}] == [{'f': ['x'],... {'f': ['x']}] test_numbers_changed_during_a_merge_stay 1 failed, 54 passed in 2.11s 
+merge_forgets_removed_numbers: <tmp>:99: AssertionError: assert [{'f': ['x'],...'x'], 'n': 2}] == [{'f': ['x'],... {'f': ['x']}] test_numbers_changed_during_a_merge_stay 1 failed, 54 passed in 2.15s 
+merge_keeps_statistics_of_deleted: <tmp>:93: AssertionError: assert [('3', 2.9416...0', 2.736153)] == [('3', 3.4872...0', 3.247934)] test_deletions_during_a_merge_change_statistics 1 failed, 54 passed in 2.15s 
+merge_orders_by_segment: test_a_failed_call_changes_nothing[prepare] test_a_failed_call_changes_nothing[maybe_merge] test_a_failed_call_changes_nothing[run] 7 failed, 48 passed in 2.12s 
+moved_number_keeps_old_rank: <tmp>:362: AssertionError: assert [('0', None),..., ('0', None)] == [('2', 2), ('..., ('0', None)] test_a_removed_number_is_ranked_last_and_once 1 failed, 54 passed in 2.33s 
+pending_commit_not_captured: <tmp>:353: AssertionError: assert ['c'] == ['b', 'c'] test_rollback_after_publish_gives_what_was_prepared 1 failed, 54 passed in 2.25s 
+range_looks_at_every_document: test_narrow_ranges 1 failed, 54 passed in 2.31s 
+ranges_visited_in_segment_order: test_the_ceiling_is_that_of_one_document test_the_best_hit test_equal_scores 4 failed, 51 passed in 3.53s 
+same_term_same_position: <tmp>:158: AssertionError: assert ['2', '1', '0'] == ['1', '2'] test_equal_phrase_terms_need_different_positions 1 failed, 54 passed in 2.40s 
+statistics_not_reloaded: <tmp>:93: AssertionError: assert [('0', 0.0159....015961), ...] == [('0', 0.0172....017224), ...] test_deletions_change_statistics_without_decoding 1 failed, 54 passed in 2.52s 
+sort_order_is_always_walked: test_a_rare_term_late_in_the_order test_narrow_ranges 2 failed, 53 passed in 3.10s 
+synonym_counted_twice: <tmp>:145: AssertionError: assert [Hit(key='a',..., value=None)] == [Hit(key='a',..., value=None)] test_a_term_is_at_a_position_once 1 failed, 54 passed in 2.21s 
+synonyms_of_deleted_still_counted: <tmp>:371: AssertionError: assert [Hit(key='b',..., value=None)] == [Hit(key='b',..., value=None)] test_synonyms_of_removed_documents_leave_no_trace 1 failed, 54 passed in 2.12s 
+terms_counted_one_by_one: <tmp>:130: AssertionError: assert 41194 <= (12500 + (300 * (50 + 1))) test_long_documents_with_synonyms 1 failed, 54 passed in 1.95s 

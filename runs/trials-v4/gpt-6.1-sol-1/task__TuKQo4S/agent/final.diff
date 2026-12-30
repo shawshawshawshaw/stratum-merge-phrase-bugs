@@ -1,0 +1,2686 @@
+diff -ruN -x target -x __pycache__ /tmp/.app_before/README.md /app/README.md
+--- /tmp/.app_before/README.md	2026-12-29 06:51:48.842092000 +0000
++++ /app/README.md	2026-12-29 07:10:20.763754001 +0000
+@@ -15,10 +15,12 @@
+ | Module | Purpose |
+ |---|---|
+ | `api.py`, `directory.py`, `blocks.py` | public vocabulary; the directory that index files live in; postings in blocks |
+-| `analysis.py` | field values to terms with positions |
++| `analysis.py` | field values, value gaps, copies and synonyms to terms with positions |
+ | `codec.py`, `postings.py`, `segment.py`, `overlay.py` | encodings; postings of a term in blocks; immutable segments; their deletions and changed numbers |
+-| `buffer.py`, `merge.py`, `commit.py`, `index.py` | documents before the first flush; merges; commits; the index that ties them together |
++| `persistent.py`, `buffer.py`, `merge.py`, `commit.py`, `index.py` | shared immutable change maps; buffered documents; interleaved merges; incremental durable commits; the writer |
+ | `query.py`, `phrase.py`, `stats.py`, `bm25.py`, `facets.py`, `searcher.py` | searching |
+ | `cli.py` | `python -m stratum run FILE` runs a script of calls, see `examples/` |
+ 
++Searchers share immutable change roots. Merges preserve insertion order and reconcile edits made while they run. Score traversal uses block hierarchies with BM25 ceilings computed from live global statistics; numeric cursors can switch to sparse posting ranges. Commit publication syncs every referenced file before an atomic manifest rename, with bounded journal runs for earlier deletions and number changes.
++
+ Development: `python -m pytest`, `ruff check .`, `ruff format --check .`, `mypy`.
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/analysis.py /app/stratum/analysis.py
+--- /tmp/.app_before/stratum/analysis.py	2026-12-29 06:51:48.843092000 +0000
++++ /app/stratum/analysis.py	2026-12-29 07:09:35.772106008 +0000
+@@ -30,6 +30,7 @@
+         self.fields: dict[str, Text | Keyword | Number] = {
+             name: _private_copy(spec) for name, spec in schema.items()
+         }
++        self.order = {name: i for i, name in enumerate(self.fields)}
+         self.indexed = tuple(n for n, s in self.fields.items() if not isinstance(s, Number))
+         self.keywords = tuple(n for n, s in self.fields.items() if isinstance(s, Keyword))
+         self.numbers = tuple(n for n, s in self.fields.items() if isinstance(s, Number))
+@@ -74,14 +75,13 @@
+ 
+     def _collect(self, values: Values) -> dict[str, list[str]]:
+         """The values to index per field, with those copied from other fields."""
+-        collected: dict[str, list[str]] = {}
+-        for name in self.indexed:
+-            own = values.get(name, ())
++        collected = {name: list(own) for name, own in values.items()}
++        for name in sorted(values, key=self.order.__getitem__):
++            own = values[name]
+             spec = self.fields[name]
+             assert isinstance(spec, Text | Keyword)
+-            for target in (name, *spec.copy_to):
+-                if own:
+-                    collected.setdefault(target, []).extend(own)
++            for target in spec.copy_to:
++                collected.setdefault(target, []).extend(own)
+         return collected
+ 
+     def _analyse_field(self, name: str, values: list[str], found: dict[str, list[int]]) -> int:
+@@ -92,16 +92,22 @@
+             return len(values)
+         assert isinstance(spec, Text)
+         position = 0
+-        skipped = 0
++        length = 0
++        seen_value = False
+         for value in values:
+-            for token in tokenize(value):
+-                if token in spec.stopwords:
+-                    skipped += 1
+-                else:
+-                    for term in (token, *spec.synonyms.get(token, ())):
++            tokens = tokenize(value)
++            if not tokens:
++                continue
++            if seen_value:
++                position += spec.gap
++            seen_value = True
++            for token in tokens:
++                if token not in spec.stopwords:
++                    length += 1
++                    for term in dict.fromkeys((token, *spec.synonyms.get(token, ()))):
+                         found.setdefault(term, []).append(position)
+                 position += 1
+-        return position - skipped
++        return length
+ 
+     def phrase_terms(self, name: str, text: str) -> list[tuple[str, int]]:
+         """The terms of a phrase with their positions in it."""
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/buffer.py /app/stratum/buffer.py
+--- /tmp/.app_before/stratum/buffer.py	2026-12-29 06:51:48.844092000 +0000
++++ /app/stratum/buffer.py	2026-12-29 07:13:09.251797010 +0000
+@@ -18,7 +18,6 @@
+         return key in self._documents
+ 
+     def add(self, document: Document) -> None:
+-        self._documents.pop(document.key, None)
+         self._documents[document.key] = document
+         self._view = None
+ 
+@@ -29,18 +28,17 @@
+         return True
+ 
+     def set_number(self, key: str, field: str, value: int | None) -> None:
++        self._view = None
+         numbers = self._documents[key].numbers
+         if value is None:
+             numbers.pop(field, None)
+         else:
+             numbers[field] = value
+ 
+-    def clear(self) -> None:
+-        self._documents = {}
+-        self._view = None
++    def documents(self) -> dict[str, Document]:
++        return self._documents.copy()
+ 
+     def view(self) -> Segment:
+-        """The buffer as a segment in memory. The result stays as it is when the buffer changes."""
+         if self._view is None:
+             self._view = self._builder.build(list(self._documents.values()))
+         return self._view
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/commit.py /app/stratum/commit.py
+--- /tmp/.app_before/stratum/commit.py	2026-12-29 06:51:48.844092000 +0000
++++ /app/stratum/commit.py	2026-12-29 07:08:03.933641007 +0000
+@@ -1,35 +1,34 @@
+-"""Commits on a directory: file names, manifests, two-phase publication and cleaning up."""
++"""Durable publication and compact, incremental journals of segment changes."""
+ 
+ from __future__ import annotations
+ 
+ import re
++import struct
+ from collections.abc import Iterable, Sequence
+ from dataclasses import dataclass
+ 
++from .analysis import Analyzer
+ from .api import CommitError, StorageError
+ from .codec import Writer, frame, unframe
+ from .directory import Directory
+ from .merge import Part
+-from .overlay import Overlay
++from .overlay import Event, Overlay
+ from .segment import Segment
+ 
+-MAGIC = b"SC"
++MAGIC = b"SC2"
+ SEGMENT, OVERLAY, PENDING, COMMIT = "seg", "del", "tmp", "commit"
+-
+-_NUMBERED = re.compile(rf"({SEGMENT}|{OVERLAY}|{PENDING}|{COMMIT})-(\d+)")
++_NUMBERED = re.compile(r"(seg|del|tmp|commit)-(\d+)")
+ 
+ 
+ @dataclass(frozen=True)
+ class Commit:
+-    """``files``: everything the commit needs apart from its manifest."""
+-
+     generation: int
+     parts: tuple[Part, ...]
+     files: frozenset[str]
+ 
+     @property
+     def manifest(self) -> str:
+-        return f"{COMMIT}-{self.generation}"
++        return f"commit-{self.generation}"
+ 
+ 
+ def generations(directory: Directory) -> list[int]:
+@@ -38,8 +37,6 @@
+ 
+ 
+ class Names:
+-    """Names for new files that no file of the directory has."""
+-
+     def __init__(self, directory: Directory) -> None:
+         matches = (_NUMBERED.fullmatch(name) for name in directory.names())
+         self._last = max((int(m[2]) for m in matches if m and m[1] != COMMIT), default=0)
+@@ -50,90 +47,150 @@
+ 
+ 
+ def write_segment(directory: Directory, names: Names, segment: Segment) -> None:
+-    """Write a new segment and give it the name of its file."""
+     name = names.new(SEGMENT)
+     directory.write(name, segment.encode())
+     segment.name = name
+ 
+ 
+-class Transaction:
+-    """Writes the files of a commit up to the point where one rename makes it valid.
++def encode_events(events: Sequence[Event], segment: Segment) -> bytes:
++    out = Writer()
++    fields = {name: i + 1 for i, name in enumerate(segment.numbers)}
++    out.blob(
++        b"".join(
++            struct.pack(
++                "<QIq",
++                doc,
++                (fields[field] if field else 0) | (0x80000000 if field and value is None else 0),
++                value or 0,
++            )
++            for doc, field, value in events
++        )
++    )
++    return frame(b"SJ", out)
++
++
++def read_events(data: bytes, segment: Segment) -> tuple[Event, ...]:
++    source = unframe(b"SJ", data)
++    fields = list(segment.numbers)
++    raw = source.blob()
++    if len(raw) % 20:
++        raise StorageError("truncated changes")
++    events = []
++    for doc, encoded, value in struct.iter_unpack("<QIq", raw):
++        field = encoded & 0x7FFFFFFF
++        if doc >= len(segment) or field > len(fields):
++            raise StorageError("changes do not fit segment")
++        events.append(
++            (doc, fields[field - 1] if field else "", None if encoded & 0x80000000 or not field else value)
++        )
++    source.done()
++    return tuple(events)
+ 
+-    `discard` removes the files again.
+-    """
+ 
++class Transaction:
+     def __init__(self, directory: Directory, names: Names) -> None:
+         self.directory = directory
+         self.names = names
+         self.created: list[str] = []
+         self.pending = ""
+ 
++    def _write(self, events: Sequence[Event], segment: Segment) -> str:
++        name = self.names.new(OVERLAY)
++        self.directory.write(name, encode_events(events, segment))
++        self.created.append(name)
++        return name
++
++    def _save(self, segment: Segment, original: Overlay) -> Overlay:
++        overlay = original.snapshot()
++        delta = tuple(reversed(list(overlay.since(overlay.saved))))
++        if not delta:
++            return overlay
++        overlay.age += len(delta)
++        if overlay.age >= max(1, len(segment)):
++            dead = {d for d, _ in overlay.dead.items()}
++            events: list[Event] = [(d, "", None) for d in dead]
++            for field, changes in overlay.numbers.items():
++                events.extend((d, field, value) for d, value in changes.items() if d not in dead)
++            overlay.base = self._write(events, segment)
++            overlay.runs = ()
++            overlay.age = 0
++        else:
++            runs = list(overlay.runs)
++            while runs and len(runs[-1][1]).bit_length() <= len(delta).bit_length():
++                delta = runs.pop()[1] + delta
++            overlay.runs = (*runs, (self._write(delta, segment), delta))
++        overlay.saved = overlay.journal
++        return overlay
++
+     def prepare(self, generation: int, parts: Sequence[Part], unsynced: Iterable[str]) -> Commit:
+         out = Writer()
+         out.uint(generation)
+         out.uint(len(parts))
++        saved = []
+         files = []
+-        for segment, overlay in parts:
++        for segment, original in parts:
++            overlay = self._save(segment, original)
++            saved.append((segment, overlay))
+             files.append(segment.name)
+             out.uint(_number(segment.name))
+-            if overlay.empty:
+-                out.uint(0)
+-                continue
+-            if overlay.file is None:
+-                name = self.names.new(OVERLAY)
+-                self.directory.write(name, overlay.encode(segment))
+-                self.created.append(name)
+-                overlay.file = name
+-            files.append(overlay.file)
+-            out.uint(_number(overlay.file) + 1)
++            out.uint(_number(overlay.base) + 1 if overlay.base else 0)
++            out.uint(len(overlay.runs))
++            for name, _ in overlay.runs:
++                out.uint(_number(name))
++            files.extend(overlay.files)
+         self.pending = self.names.new(PENDING)
+         self.directory.write(self.pending, frame(MAGIC, out))
+         self.created.append(self.pending)
+-        self.directory.sync([*unsynced, *self.created])
+-        return Commit(generation, tuple((s, o.snapshot()) for s, o in parts), frozenset(files))
++        self.directory.sync([*files, self.pending, *unsynced])
++        return Commit(generation, tuple(saved), frozenset(files))
+ 
+     def publish(self, commit: Commit) -> None:
+         self.directory.rename(self.pending, commit.manifest)
+ 
+     def discard(self) -> None:
+-        """Remove what this transaction wrote. Deleting never fails."""
+         for name in self.created:
+             self.directory.delete(name)
+ 
+ 
+-def load(directory: Directory, generation: int | None) -> Commit:
+-    """Read a commit and every file it needs."""
++def load(directory: Directory, generation: int | None, analyzer: Analyzer) -> Commit:
+     available = generations(directory)
+     if generation is None:
+         generation = max(available, default=None)
+     if generation is None or generation not in available:
+         raise CommitError(f"no commit with generation {generation}")
+-    source = unframe(MAGIC, directory.read(f"{COMMIT}-{generation}"))
++    source = unframe(MAGIC, directory.read(f"commit-{generation}"))
+     if source.uint() != generation:
+         raise StorageError("manifest has the wrong generation")
+     parts = []
+     files = []
+     for _ in range(source.uint()):
+-        name = f"{SEGMENT}-{source.uint()}"
++        name = f"seg-{source.uint()}"
+         segment = Segment.decode(name, directory.read(name))
+         files.append(name)
+-        number = source.uint()
+-        if number:
+-            name = f"{OVERLAY}-{number - 1}"
+-            overlay = Overlay.decode(name, segment, directory.read(name))
+-            files.append(name)
+-        else:
+-            overlay = Overlay()
++        base = source.uint()
++        run_names = [f"del-{source.uint()}" for _ in range(source.uint())]
++        overlay = Overlay()
++        overlay.base = f"del-{base - 1}" if base else None
++        runs = []
++        for file in ([overlay.base] if overlay.base else []) + run_names:
++            events = read_events(directory.read(file), segment)
++            files.append(file)
++            for doc, field, value in events:
++                if field:
++                    overlay.set_number(segment, field, doc, value)
++                else:
++                    overlay.delete(segment, analyzer, doc)
++            if file in run_names:
++                runs.append((file, events))
++        overlay.runs = tuple(runs)
++        overlay.age = sum(len(events) for _, events in runs)
++        overlay.saved = overlay.journal
+         parts.append((segment, overlay))
+     source.done()
+     return Commit(generation, tuple(parts), frozenset(files))
+ 
+ 
+ def clean(directory: Directory, commits: Iterable[Commit], files: Iterable[str]) -> None:
+-    """Delete every file that neither ``commits`` nor ``files`` refer to.
+-
+-    Manifests go first, so that no commit is ever visible with files missing.
+-    """
+     needed = set(files)
+     for commit in commits:
+         needed.add(commit.manifest)
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/index.py /app/stratum/index.py
+--- /tmp/.app_before/stratum/index.py	2026-12-29 06:51:48.844092000 +0000
++++ /app/stratum/index.py	2026-12-29 07:10:20.762754001 +0000
+@@ -1,4 +1,4 @@
+-"""The index: the buffer, the segments, open merges and commits, and the rules between them."""
++"""The mutable writer; pictures and durable generations own persistent change roots."""
+ 
+ from __future__ import annotations
+ 
+@@ -21,13 +21,12 @@
+ from .directory import Directory
+ from .merge import Merge, Part
+ from .overlay import Overlay
++from .query import check_query
+ from .searcher import Searcher
+ from .segment import Document, Segment, SegmentBuilder
+ 
+ 
+ class Index:
+-    """Use `create` or `open`. An index is used from one thread."""
+-
+     def __init__(
+         self, directory: Directory, analyzer: Analyzer, config: Config, last: commits.Commit
+     ) -> None:
+@@ -35,13 +34,14 @@
+         self._analyzer = analyzer
+         self._config = config
+         self._names = commits.Names(directory)
+-        self._buffer = Buffer(SegmentBuilder(analyzer.indexed, analyzer.keywords, analyzer.numbers))
+-        self._parts: list[Part] = list(last.parts)
+-        self._unsynced: list[str] = []
++        self._builder = SegmentBuilder(analyzer.indexed, analyzer.keywords, analyzer.numbers)
++        self._buffer = Buffer(self._builder)
++        self._parts = [(s, o.snapshot()) for s, o in last.parts]
+         self._merges: list[Merge] = []
+         self._last = last
+         self._pending: tuple[commits.Transaction, commits.Commit] | None = None
+         self._held: dict[int, commits.Commit] = {}
++        self._clock = max((s.max_order for s, _ in self._parts), default=-1) + 1
+ 
+     @classmethod
+     def create(cls, directory: Directory, schema: Schema, config: Config = Config()) -> Index:  # noqa: B008
+@@ -63,17 +63,26 @@
+         config: Config = Config(),  # noqa: B008
+         generation: int | None = None,
+     ) -> Index:
+-        return cls(directory, Analyzer(schema), config, commits.load(directory, generation))
+-
+-    # Documents
++        analyzer = Analyzer(schema)
++        return cls(directory, analyzer, config, commits.load(directory, generation, analyzer))
+ 
+     def put(self, key: str, fields: Fields) -> None:
+         values, numbers = self._analyzer.check(key, fields)
+-        document = Document(key, values, numbers, self._analyzer.analyse(values))
+-        self.delete(key)
+-        self._buffer.add(document)
+-        if len(self._buffer) >= self._config.buffer_docs:
+-            self.flush()
++        document = Document(key, values, numbers, self._analyzer.analyse(values), self._clock)
++        replacement = key in self._buffer
++        if len(self._buffer) + (not replacement) >= self._config.buffer_docs:
++            staged = self._buffer.documents()
++            staged.pop(key, None)
++            staged[key] = document
++            segment = self._builder.build(list(staged.values()))
++            commits.write_segment(self._directory, self._names, segment)
++            self.delete(key)
++            self._buffer = Buffer(self._builder)
++            self._parts.append((segment, Overlay()))
++        else:
++            self.delete(key)
++            self._buffer.add(document)
++        self._clock += 1
+ 
+     def set_number(self, key: str, name: str, value: int | None) -> bool:
+         if value is not None:
+@@ -96,34 +105,30 @@
+         found = self._find(key)
+         if found is None:
+             return False
+-        _, overlay, doc = found
+-        overlay.delete(doc)
++        segment, overlay, doc = found
++        overlay.delete(segment, self._analyzer, doc)
+         return True
+ 
+     def delete_where(self, query: Query) -> int:
++        check_query(self._analyzer, query)
+         keys = list(Searcher(self._analyzer, self._picture()).matching_keys(query))
+         for key in keys:
+             self.delete(key)
+         return len(keys)
+ 
+     def _find(self, key: str) -> tuple[Segment, Overlay, int] | None:
+-        """Where a key lives in the segments."""
+         for segment, overlay in self._parts:
+             doc = segment.doc_of.get(key)
+             if doc is not None and overlay.is_live(doc):
+                 return segment, overlay, doc
+         return None
+ 
+-    # Segments and searching
+-
+     def flush(self) -> None:
+-        if not len(self._buffer):
+-            return
+-        segment = self._buffer.view()
+-        commits.write_segment(self._directory, self._names, segment)
+-        self._unsynced.append(segment.name)
+-        self._buffer.clear()
+-        self._parts.append((segment, Overlay()))
++        if len(self._buffer):
++            segment = self._buffer.view()
++            commits.write_segment(self._directory, self._names, segment)
++            self._parts.append((segment, Overlay()))
++            self._buffer = Buffer(self._builder)
+ 
+     def searcher(self) -> Searcher:
+         return Searcher(self._analyzer, [(s, o.snapshot()) for s, o in self._picture()])
+@@ -132,7 +137,6 @@
+         return tuple(SegmentInfo(s.name, len(s), o.live(s)) for s, o in self._parts)
+ 
+     def _picture(self) -> list[Part]:
+-        """The segments and, without writing it, the buffer."""
+         parts = list(self._parts)
+         if len(self._buffer):
+             parts.append((self._buffer.view(), Overlay()))
+@@ -142,66 +146,66 @@
+         return {name for merge in self._merges for name in merge.names}
+ 
+     def _prune(self) -> None:
+-        """Forget segments without live documents."""
+-        self._parts = [(s, o) for s, o in self._parts if o.live(s)]
+-
+-    # Merges
++        busy = self._busy()
++        self._parts = [(s, o) for s, o in self._parts if o.live(s) or s.name in busy]
+ 
+     def begin_merge(self, names: Sequence[str]) -> Merge:
+         wanted = list(names)
+-        if not wanted:
+-            raise MergeError("nothing to merge")
+-        if len(set(wanted)) != len(wanted):
+-            raise MergeError("a segment is named twice")
+-        parts = {segment.name: (segment, overlay) for segment, overlay in self._parts}
++        if not wanted or len(set(wanted)) != len(wanted):
++            raise MergeError("empty or repeated merge inputs")
++        parts = {s.name: (s, o) for s, o in self._parts}
+         busy = self._busy()
+-        for name in wanted:
+-            if name not in parts:
+-                raise MergeError(f"no such segment: {name!r}")
+-            if name in busy:
+-                raise MergeError(f"segment is being merged: {name!r}")
++        if any(name not in parts or name in busy for name in wanted):
++            raise MergeError("missing or busy merge input")
+         merge = Merge([parts[name] for name in wanted], self._write_merged)
+         self._merges.append(merge)
+         return merge
+ 
+     def _write_merged(self, segment: Segment) -> None:
+         commits.write_segment(self._directory, self._names, segment)
+-        self._unsynced.append(segment.name)
+-
+-    def _remove_file(self, name: str) -> None:
+-        if name in self._unsynced:
+-            self._unsynced.remove(name)
+-        self._directory.delete(name)
+ 
+     def finish_merge(self, merge: Merge) -> None:
+-        if merge not in self._merges:
+-            raise MergeError("the merge is not open")
+-        if not merge.done:
+-            raise MergeError("the merge has not run")
+-        numbers = [i for i, (s, _) in enumerate(self._parts) if s.name in merge.names]
+-        self._parts = [(s, o) for s, o in self._parts if s.name not in merge.names]
++        if merge not in self._merges or not merge.done:
++            raise MergeError("merge is not open and ready")
++        current = {s.name: (s, o) for s, o in self._parts}
++        overlay = Overlay()
++        if merge.output is not None:
++            for i, (segment, before) in enumerate(merge.inputs):
++                now = current[segment.name][1]
++                changed: dict[int, set[str]] = {}
++                for doc, field, _ in now.since(before.journal):
++                    changed.setdefault(doc, set()).add(field)
++                for doc, fields in changed.items():
++                    new = merge.moved[i][doc]
++                    if not now.is_live(doc):
++                        overlay.delete(merge.output, self._analyzer, new)
++                    else:
++                        for field in fields:
++                            overlay.set_number(merge.output, field, new, now.number(segment, field, doc))
++        names = set(merge.names)
++        self._parts = [(s, o) for s, o in self._parts if s.name not in names]
+         if merge.output is not None:
+-            self._parts.insert(min(numbers, default=0), (merge.output, Overlay()))
+-        for name in merge.names:
+-            if name not in self._last.files:
+-                self._remove_file(name)
++            self._parts.append((merge.output, overlay))
+         self._end(merge)
+ 
+     def abort_merge(self, merge: Merge) -> None:
+         if merge not in self._merges:
+             raise MergeError("the merge is not open")
+-        if merge.output is not None:
+-            self._remove_file(merge.output.name)
+         self._end(merge)
+ 
+     def maybe_merge(self) -> None:
+         busy = self._busy()
+         free = [(s, o) for s, o in self._parts if o.live(s) and s.name not in busy]
+-        limit = max(self._config.max_segments, 1)
++        limit = self._config.max_segments
+         if len(free) > limit:
+             free.sort(key=lambda part: part[1].live(part[0]))
+             merge = self.begin_merge([s.name for s, _ in free[: len(free) - limit + 1]])
+-            merge.run()
++            try:
++                merge.run()
++            except StorageError:
++                merge.open = False
++                self._merges.remove(merge)
++                raise
+             self.finish_merge(merge)
+         self._prune()
+ 
+@@ -210,21 +214,27 @@
+         self._merges.remove(merge)
+         self._prune()
+ 
+-    # Commits
+-
+     def prepare_commit(self) -> None:
+         if self._pending is not None:
+             raise CommitError("a commit is already pending")
+-        self.flush()
+-        self._prune()
+         transaction = commits.Transaction(self._directory, self._names)
+-        unsynced, self._unsynced = self._unsynced, []
++        parts = list(self._parts)
+         try:
+-            commit = transaction.prepare(self._last.generation + 1, self._parts, unsynced)
++            if len(self._buffer):
++                segment = self._buffer.view()
++                commits.write_segment(self._directory, self._names, segment)
++                transaction.created.append(segment.name)
++                parts.append((segment, Overlay()))
++            busy = self._busy()
++            parts = [(s, o) for s, o in parts if o.live(s) or s.name in busy]
++            generation = max(commits.generations(self._directory), default=0) + 1
++            commit = transaction.prepare(generation, parts, [])
+         except StorageError:
+             transaction.discard()
+             raise
+-        self._pending = (transaction, commit)
++        self._parts = [(s, o.snapshot()) for s, o in commit.parts]
++        self._buffer = Buffer(self._builder)
++        self._pending = transaction, commit
+ 
+     def publish(self) -> int:
+         if self._pending is None:
+@@ -232,7 +242,17 @@
+         transaction, commit = self._pending
+         transaction.publish(commit)
+         self._pending = None
+-        self._adopt(commit)
++        self._last = commit
++        self._prune()
++        files = []
++        for s, o in self._parts:
++            files.extend([s.name, *o.files])
++        for merge in self._merges:
++            for s, o in merge.inputs:
++                files.extend([s.name, *o.files])
++            if merge.output is not None:
++                files.append(merge.output.name)
++        commits.clean(self._directory, [commit, *self._held.values()], files)
+         return commit.generation
+ 
+     def cancel_commit(self) -> None:
+@@ -242,18 +262,27 @@
+         self._pending = None
+ 
+     def commit(self) -> int:
+-        self.prepare_commit()
+-        return self.publish()
++        if self._pending is not None:
++            raise CommitError("a commit is already pending")
++        parts, buffer = self._parts, self._buffer
++        try:
++            self.prepare_commit()
++            return self.publish()
++        except StorageError:
++            if self._pending is not None:
++                self._pending[0].discard()
++            self._pending = None
++            self._parts, self._buffer = parts, buffer
++            raise
+ 
+     def rollback(self) -> None:
+         for merge in self._merges:
+-            if merge.output is not None:
+-                self._directory.delete(merge.output.name)
++            merge.open = False
+         self._merges = []
+         if self._pending is not None:
+             self.cancel_commit()
+-        self._buffer.clear()
+-        self._parts = list(self._last.parts)
++        self._buffer = Buffer(self._builder)
++        self._parts = [(s, o.snapshot()) for s, o in self._last.parts]
+ 
+     def hold(self) -> int:
+         self._held[self._last.generation] = self._last
+@@ -263,11 +292,3 @@
+         if generation not in self._held:
+             raise CommitError(f"generation {generation} is not held")
+         del self._held[generation]
+-
+-    def _adopt(self, commit: commits.Commit) -> None:
+-        """Make ``commit`` the last one and remove what nothing needs any more."""
+-        self._last = commit
+-        self._prune()
+-        files = [s.name for s, _ in self._parts]
+-        files += [o.file for _, o in self._parts if o.file is not None]
+-        commits.clean(self._directory, [commit, *self._held.values()], files)
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/merge.py /app/stratum/merge.py
+--- /tmp/.app_before/stratum/merge.py	2026-12-29 06:51:48.857092000 +0000
++++ /app/stratum/merge.py	2026-12-29 07:13:09.251797010 +0000
+@@ -11,40 +11,39 @@
+ 
+ Part = tuple[Segment, Overlay]
+ Origin = list[tuple[int, int]]
+-"""For every document of a merged segment: number of the input and document number there."""
+ 
+ 
+ class Merge:
+-    """A started merge. ``inputs`` are the segments with their overlays."""
+-
+     def __init__(self, inputs: Sequence[Part], write: Callable[[Segment], None]) -> None:
+         self.inputs = [(segment, overlay.snapshot()) for segment, overlay in inputs]
+         self.names = tuple(segment.name for segment, _ in inputs)
+         self.open = True
+         self.done = False
+-        self.output: Segment | None = None  # stays None if nothing was live
++        self.output: Segment | None = None
+         self._write = write
++        self.moved: list[dict[int, int]] = []
+ 
+     def run(self) -> None:
+         if not self.open:
+             raise MergeError("the merge is not open")
+         if self.done:
+             raise MergeError("the merge has already run")
+-        segment = merge_segments(self.inputs)
++        segment, moved = merge_segments(self.inputs)
+         if len(segment):
+             self._write(segment)
+             self.output = segment
++        self.moved = moved
+         self.done = True
+ 
+ 
+-def merge_segments(parts: Sequence[Part]) -> Segment:
+-    """One segment with the live documents of ``parts`` and their numbers."""
++def merge_segments(parts: Sequence[Part]) -> tuple[Segment, list[dict[int, int]]]:
+     origin = [
+         (index, doc)
+         for index, (segment, overlay) in enumerate(parts)
+         for doc in range(len(segment))
+         if overlay.is_live(doc)
+     ]
++    origin.sort(key=lambda item: parts[item[0]][0].orders[item[1]])
+     moved: list[dict[int, int]] = [{} for _ in parts]
+     for new, (index, old) in enumerate(origin):
+         moved[index][old] = new
+@@ -70,7 +69,8 @@
+         name: _merge_keywords(name, segments, origin) for name in names([dict(s.keywords) for s in segments])
+     }
+     keys = [segments[i].keys[d] for i, d in origin]
+-    return Segment(keys, stored, numbers, lengths, terms, keywords)
++    orders = [segments[i].orders[d] for i, d in origin]
++    return Segment(keys, stored, numbers, lengths, terms, keywords, orders=orders), moved
+ 
+ 
+ def _merge_terms(
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/overlay.py /app/stratum/overlay.py
+--- /tmp/.app_before/stratum/overlay.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/overlay.py	2026-12-29 07:11:08.450130009 +0000
+@@ -1,111 +1,82 @@
+-"""The changeable state of a segment: deleted documents and new numbers."""
++"""Persistent changes and an append-only journal for a segment."""
+ 
+ from __future__ import annotations
+ 
+-from .api import StorageError
+-from .codec import Writer, frame, unframe
++from collections.abc import Iterator
++from dataclasses import dataclass
++
++from .analysis import Analyzer
++from .persistent import IntMap, increment
+ from .segment import Segment
+ 
+-MAGIC = b"SO"
++Event = tuple[int, str, int | None]
+ 
+ 
+-class Overlay:
+-    """``file`` is the name of the file it was written to, if there is one."""
++@dataclass(frozen=True)
++class Journal:
++    event: Event
++    previous: Journal | None
+ 
+-    def __init__(self) -> None:
+-        self.dead: set[int] = set()
+-        self.numbers: dict[str, dict[int, int | None]] = {}
+-        self.file: str | None = None
+ 
+-    @property
+-    def empty(self) -> bool:
+-        return not self.dead and not self.numbers
++class Overlay:
++    def __init__(self) -> None:
++        self.dead: IntMap[bool] = IntMap()
++        self.numbers: dict[str, IntMap[int | None]] = {}
++        self.frequencies: dict[str, IntMap[int]] = {}
++        self.totals: dict[str, int] = {}
++        self.counts: dict[str, int] = {}
++        self.journal: Journal | None = None
++        self.saved: Journal | None = None
++        self.runs: tuple[tuple[str, tuple[Event, ...]], ...] = ()
++        self.base: str | None = None
++        self.age = 0
+ 
+     def live(self, segment: Segment) -> int:
+-        return len(segment) - len(self.dead)
++        return len(segment) - self.dead.size
+ 
+     def is_live(self, doc: int) -> bool:
+-        return doc not in self.dead
++        return not self.dead.get(doc, False)
+ 
+     def snapshot(self) -> Overlay:
+-        """A copy for a searcher, a commit or a merge."""
+-        other = Overlay()
+-        other.dead = set(self.dead)
+-        other.numbers = dict(self.numbers)
+-        other.file = self.file
++        other = Overlay.__new__(Overlay)
++        other.__dict__ = self.__dict__.copy()
+         return other
+ 
+     def number(self, segment: Segment, field: str, doc: int) -> int | None:
+-        changes = self.numbers.get(field)
+-        if changes is not None and doc in changes:
+-            return changes[doc]
+         column = segment.numbers.get(field)
+-        return None if column is None else column[doc]
++        original = None if column is None else column[doc]
++        changes = self.numbers.get(field)
++        return original if changes is None else changes.get(doc, original)
+ 
+-    def delete(self, doc: int) -> None:
+-        self.file = None
+-        self.dead.add(doc)
+-        for field in list(self.numbers):
+-            self._forget(field, doc)
++    def delete(self, segment: Segment, analyzer: Analyzer, doc: int) -> None:
++        if not self.is_live(doc):
++            return
++        self.dead = self.dead.set(doc, True)
++        analysed = analyzer.analyse(segment.own_values[doc])
++        frequencies = self.frequencies.copy()
++        for field, terms in analysed.terms.items():
++            changes = frequencies.get(field, IntMap())
++            frequencies[field] = increment(changes, [segment.term_ids[field][term] for term in terms])
++        self.frequencies = frequencies
++        self.totals, self.counts = self.totals.copy(), self.counts.copy()
++        for field, length in analysed.lengths.items():
++            self.totals[field] = self.totals.get(field, 0) + length
++            self.counts[field] = self.counts.get(field, 0) + 1
++        self.journal = Journal((doc, "", None), self.journal)
+ 
+     def set_number(self, segment: Segment, field: str, doc: int, value: int | None) -> None:
+-        column = segment.numbers.get(field)
+-        if value == (None if column is None else column[doc]):
+-            self._forget(field, doc)
+-        else:
+-            self.numbers.setdefault(field, {})[doc] = value
++        numbers = self.numbers.copy()
++        numbers[field] = numbers.get(field, IntMap()).set(doc, value)
++        self.numbers = numbers
++        self.journal = Journal((doc, field, value), self.journal)
++
++    def since(self, previous: Journal | None) -> Iterator[Event]:
++        node = self.journal
++        while node is not previous:
++            assert node is not None
++            yield node.event
++            node = node.previous
+ 
+-    def _forget(self, field: str, doc: int) -> None:
+-        changes = self.numbers.get(field)
+-        if changes is not None:
+-            changes.pop(doc, None)
+-            if not changes:
+-                del self.numbers[field]
+-
+-    def encode(self, segment: Segment) -> bytes:
+-        out = Writer()
+-        bitmap = 0
+-        for doc in self.dead:
+-            bitmap |= 1 << doc
+-        out.blob(bitmap.to_bytes((bitmap.bit_length() + 7) // 8, "little"))
+-        fields = list(segment.numbers)
+-        out.uint(len(self.numbers))
+-        for name, changes in sorted(self.numbers.items()):
+-            # A field that the segment has no column for is written by name.
+-            if name in fields:
+-                out.uint(fields.index(name) + 1)
+-            else:
+-                out.uint(0)
+-                out.text(name)
+-            out.uint(len(changes))
+-            previous = 0
+-            for doc, value in sorted(changes.items()):
+-                out.uint(doc - previous)
+-                previous = doc
+-                out.optional(value)
+-        return frame(MAGIC, out)
+-
+-    @classmethod
+-    def decode(cls, name: str, segment: Segment, data: bytes) -> Overlay:
+-        source = unframe(MAGIC, data)
+-        overlay = cls()
+-        bitmap = int.from_bytes(source.blob(), "little")
+-        if bitmap.bit_length() > len(segment):
+-            raise StorageError("deletions do not fit the segment")
+-        overlay.dead = {doc for doc in range(bitmap.bit_length()) if bitmap >> doc & 1}
+-        fields = list(segment.numbers)
+-        for _ in range(source.uint()):
+-            index = source.uint()
+-            if index > len(fields):
+-                raise StorageError("numbers do not fit the segment")
+-            field = fields[index - 1] if index else source.text()
+-            changes = overlay.numbers[field] = {}
+-            doc = 0
+-            for _ in range(source.uint()):
+-                doc += source.uint()
+-                if doc >= len(segment):
+-                    raise StorageError("numbers do not fit the segment")
+-                changes[doc] = source.optional()
+-        source.done()
+-        overlay.file = name
+-        return overlay
++    @property
++    def files(self) -> list[str]:
++        return ([self.base] if self.base is not None else []) + [name for name, _ in self.runs]
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/persistent.py /app/stratum/persistent.py
+--- /tmp/.app_before/stratum/persistent.py	1970-01-01 00:00:00.000000000 +0000
++++ /app/stratum/persistent.py	2026-12-29 07:12:38.979354010 +0000
+@@ -0,0 +1,95 @@
++"""Immutable radix maps; changing a value copies only its path."""
++
++from __future__ import annotations
++
++from collections.abc import Iterator
++from typing import Generic, TypeVar
++
++T = TypeVar("T")
++
++
++class IntMap(Generic[T]):
++    def __init__(self, level: int = 0) -> None:
++        self.values: dict[int, T] = {}
++        self.children: dict[int, IntMap[T]] = {}
++        self.size = 0
++        self.level = level
++
++    def get(self, key: int, default: T) -> T:
++        node = self
++        while node.level:
++            child = node.children.get((key >> node.level) & 31)
++            if child is None:
++                return default
++            node = child
++        return node.values.get(key, default)
++
++    def __contains__(self, key: int) -> bool:
++        node = self
++        while node.level:
++            child = node.children.get((key >> node.level) & 31)
++            if child is None:
++                return False
++            node = child
++        return key in node.values
++
++    def grow(self, key: int) -> IntMap[T]:
++        root = self
++        while key >> (root.level + 5):
++            parent: IntMap[T] = IntMap(root.level + 5)
++            parent.children[0] = root
++            parent.size = root.size
++            root = parent
++        return root
++
++    def set(self, key: int, value: T) -> IntMap[T]:
++        return self.grow(key)._set(key, value)
++
++    def _set(self, key: int, value: T) -> IntMap[T]:
++        node: IntMap[T] = IntMap(self.level)
++        node.values, node.children, node.size = self.values, self.children, self.size
++        if not self.level:
++            node.values = self.values.copy()
++            node.size += key not in node.values
++            node.values[key] = value
++        else:
++            high = (key >> self.level) & 31
++            child = self.children.get(high)
++            if child is None:
++                child = IntMap(self.level - 5)
++            updated = child._set(key, value)
++            node.children = self.children.copy()
++            node.children[high] = updated
++            node.size += updated.size - child.size
++        return node
++
++    def items(self) -> Iterator[tuple[int, T]]:
++        pending = [self]
++        while pending:
++            node = pending.pop()
++            yield from node.values.items()
++            pending.extend(node.children.values())
++
++
++def increment(changes: IntMap[int], keys: list[int]) -> IntMap[int]:
++    return _increment(changes.grow(max(keys)), keys)
++
++
++def _increment(changes: IntMap[int], keys: list[int]) -> IntMap[int]:
++    result: IntMap[int] = IntMap(changes.level)
++    result.values, result.children, result.size = changes.values.copy(), changes.children.copy(), changes.size
++    groups: dict[int, list[int]] = {}
++    for key in keys:
++        if not changes.level:
++            result.size += key not in result.values
++            result.values[key] = result.values.get(key, 0) + 1
++        else:
++            groups.setdefault((key >> changes.level) & 31, []).append(key)
++    for high, group in groups.items():
++        child = changes.children.get(high)
++        if child is None:
++            child = IntMap(changes.level - 5)
++        updated = _increment(child, group)
++        result.children[high] = updated
++        result.size += updated.size - child.size
++    return result
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/phrase.py /app/stratum/phrase.py
+--- /tmp/.app_before/stratum/phrase.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/phrase.py	2026-12-29 06:59:38.228625009 +0000
+@@ -1,24 +1,62 @@
+-"""Phrase frequency: how many smallest shifts the fitting placements of a phrase have."""
++"""Count distinct minimum shifts using moving position windows."""
+ 
+ from __future__ import annotations
+ 
+-from bisect import bisect_left
+-from collections.abc import Sequence
++import heapq
++from collections.abc import Iterator, Sequence
+ 
+ 
+ def phrase_frequency(terms: Sequence[tuple[str, int]], positions: Sequence[Sequence[int]], slop: int) -> int:
+-    """``terms``: each phrase term with its position in the phrase; ``positions``: where the document has
+-    each of them, ascending and not empty.
+-    """
+-    offsets = [offset for _, offset in terms]
+-    lows = {p - offset for found, offset in zip(positions, offsets, strict=True) for p in found}
+-    return sum(1 for low in lows if _fits(positions, offsets, low, low + slop))
+-
+-
+-def _fits(positions: Sequence[Sequence[int]], offsets: Sequence[int], low: int, high: int) -> bool:
+-    """Whether every term has a position with a shift from ``low`` to ``high``."""
+-    for found, offset in zip(positions, offsets, strict=True):
+-        index = bisect_left(found, low + offset)
+-        if index == len(found) or found[index] > high + offset:
+-            return False
+-    return True
++    if not terms:
++        return 0
++    groups: dict[str, list[int]] = {}
++    for i, (term, _) in enumerate(terms):
++        groups.setdefault(term, []).append(i)
++    for group in groups.values():
++        group.sort(key=lambda i: terms[i][1])
++    left = [0] * len(terms)
++    right = [0] * len(terms)
++
++    def shifted(found: Sequence[int], offset: int) -> Iterator[int]:
++        return (p - offset for p in found)
++
++    streams = [shifted(found, q) for (_, q), found in zip(terms, positions, strict=True)]
++    previous: int | None = None
++    frequency = 0
++    for low in heapq.merge(*streams):
++        if low == previous:
++            continue
++        previous = low
++        for i, ((_, q), found) in enumerate(zip(terms, positions, strict=True)):
++            while left[i] < len(found) and found[left[i]] < low + q:
++                left[i] += 1
++            right[i] = max(right[i], left[i])
++            while right[i] < len(found) and found[right[i]] <= low + q + slop:
++                right[i] += 1
++        if any(a == b for a, b in zip(left, right, strict=True)):
++            continue
++        for anchor, (_, q) in enumerate(terms):
++            fixed = left[anchor]
++            if positions[anchor][fixed] != low + q:
++                continue
++            fits = True
++            for group in groups.values():
++                used = {fixed} if anchor in group else set()
++                next_position = 0
++                for i in group:
++                    if i == anchor:
++                        continue
++                    at = max(left[i], next_position)
++                    while at in used:
++                        at += 1
++                    if at >= right[i]:
++                        fits = False
++                        break
++                    used.add(at)
++                    next_position = at + 1
++                if not fits:
++                    break
++            if fits:
++                frequency += 1
++                break
++    return frequency
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/postings.py /app/stratum/postings.py
+--- /tmp/.app_before/stratum/postings.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/postings.py	2026-12-29 07:12:38.979354010 +0000
+@@ -1,48 +1,108 @@
+-"""What a segment keeps per term: the postings in blocks, and what bounds their scores."""
++"""Blocked postings and a hierarchy of exact frequency/length frontiers."""
+ 
+ from __future__ import annotations
+ 
+ from collections.abc import Mapping, Sequence
+ from dataclasses import dataclass
+ 
+-from .blocks import BlockList
++from .blocks import RANGE, BlockList
++from .bm25 import norm
+ from .codec import Reader, Writer
+ 
+ Postings = dict[int, list[int]]
+-"""Document number to positions, in ascending order of both."""
++Pair = tuple[int, int]
++
++
++def frontier(pairs: Sequence[Pair]) -> tuple[Pair, ...]:
++    # BM25 is linear minimization on the lower hull of (L/f, 1/f).
++    hull: list[Pair] = []
++    for c in sorted(set(pairs), key=lambda p: (p[1] / p[0], 1 / p[0])):
++        if hull and c[1] * hull[-1][0] == hull[-1][1] * c[0]:
++            continue
++        while len(hull) > 1:
++            a, b = hull[-2:]
++            cross = (b[1] * a[0] - a[1] * b[0]) * (a[0] - c[0]) - (a[0] - b[0]) * (c[1] * a[0] - a[1] * c[0])
++            if cross > 0:
++                break
++            hull.pop()
++        hull.append(c)
++    return tuple(hull)
++
++
++def maximum(pairs: Sequence[Pair], average: float) -> float:
++    low, high = 0, len(pairs) - 1
++    while low < high:
++        middle = (low + high) // 2
++        if norm(*pairs[middle], average) < norm(*pairs[middle + 1], average):
++            low = middle + 1
++        else:
++            high = middle
++    return norm(*pairs[low], average)
+ 
+ 
+ @dataclass(frozen=True)
+-class TermPostings:
+-    """One dictionary entry. ``max_tf`` and ``min_length`` bound the score of every document of the list."""
++class Bounds:
++    pairs: tuple[Pair, ...]
++    first: int
++    r: int = -1
++    left: Bounds | None = None
++    right: Bounds | None = None
+ 
+-    doc_count: int
+-    max_tf: int
+-    min_length: int
+-    blocks: BlockList
++
++class TermPostings:
++    def __init__(self, count: int, blocks: BlockList, pairs: dict[int, tuple[Pair, ...]]) -> None:
++        self.doc_count = count
++        self.blocks = blocks
++        self.pairs = pairs
++        self.ranges = frozenset(pairs)
++        self.tree: Bounds | None = None
+ 
+     @classmethod
+     def build(cls, postings: Mapping[int, Sequence[int]], lengths: Sequence[int]) -> TermPostings:
+-        """``postings``: document to positions; ``lengths``: the length of the field in every document."""
+-        return cls(
+-            len(postings),
+-            max(len(positions) for positions in postings.values()),
+-            min(lengths[doc] for doc in postings),
+-            BlockList.build(postings),
+-        )
+-
+-    def decode(self) -> Postings:
+-        postings: Postings = {}
+-        for r in self.blocks.ranges:
+-            postings.update(self.blocks.decode(r))
+-        return postings
++        pairs: dict[int, list[Pair]] = {}
++        for doc, positions in postings.items():
++            pairs.setdefault(doc // RANGE, []).append((len(positions), lengths[doc]))
++        return cls(len(postings), BlockList.build(postings), {r: frontier(p) for r, p in pairs.items()})
++
++    def prepare(self, orders: Sequence[int]) -> None:
++        nodes = [Bounds(p, min(orders[r * RANGE : (r + 1) * RANGE]), r) for r, p in self.pairs.items()]
++        while len(nodes) > 1:
++            merged = []
++            for at in range(0, len(nodes), 2):
++                left = nodes[at]
++                if at + 1 == len(nodes):
++                    merged.append(left)
++                else:
++                    right = nodes[at + 1]
++                    merged.append(
++                        Bounds(
++                            frontier((*left.pairs, *right.pairs)),
++                            min(left.first, right.first),
++                            -1,
++                            left,
++                            right,
++                        )
++                    )
++            nodes = merged
++        self.tree = nodes[0] if nodes else None
+ 
+     def write(self, out: Writer) -> None:
+         out.uint(self.doc_count)
+-        out.uint(self.max_tf)
+-        out.uint(self.min_length)
+         out.blob(self.blocks.to_bytes())
++        out.uint(len(self.pairs))
++        for r, pairs in self.pairs.items():
++            out.uint(r)
++            out.uint(len(pairs))
++            for frequency, length in pairs:
++                out.uint(frequency)
++                out.uint(length)
+ 
+     @classmethod
+     def read(cls, source: Reader) -> TermPostings:
+-        return cls(source.uint(), source.uint(), source.uint(), BlockList.from_bytes(source.blob()))
++        count = source.uint()
++        blocks = BlockList.from_bytes(source.blob())
++        pairs = {}
++        for _ in range(source.uint()):
++            r = source.uint()
++            pairs[r] = tuple((source.uint(), source.uint()) for _ in range(source.uint()))
++        return cls(count, blocks, pairs)
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/query.py /app/stratum/query.py
+--- /tmp/.app_before/stratum/query.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/query.py	2026-12-29 07:00:33.959237007 +0000
+@@ -1,13 +1,16 @@
+-"""Checking queries against the schema, matching them in one segment and bounding their weights."""
++"""Query validation and range-local evaluation, with no speculative postings reads."""
+ 
+ from __future__ import annotations
+ 
++from bisect import bisect_left, bisect_right
++
+ from .analysis import Analyzer
+-from .api import Bool, Keyword, Number, Phrase, Query, QueryError, Range, Sort, Term, Text
++from .api import K1, Bool, Keyword, Number, Phrase, Query, QueryError, Range, Sort, Term, Text
++from .blocks import RANGE
+ from .bm25 import norm
+ from .merge import Part
+ from .phrase import phrase_frequency
+-from .segment import Segment
++from .postings import maximum
+ from .stats import Stats
+ 
+ 
+@@ -16,8 +19,6 @@
+         for clause in (*query.must, *query.should, *query.must_not, *query.filter):
+             check_query(analyzer, clause)
+         return
+-    if not isinstance(query, Term | Phrase | Range):
+-        raise QueryError(f"not a query: {query!r}")
+     spec = analyzer.fields.get(query.field)
+     wanted = Number if isinstance(query, Range) else (Text, Keyword)
+     if not isinstance(spec, wanted):
+@@ -35,126 +36,155 @@
+ 
+ 
+ class Evaluator:
+-    """Queries have to be checked before."""
+-
+     def __init__(self, analyzer: Analyzer, stats: Stats) -> None:
+-        self._analyzer = analyzer
+-        self._stats = stats
++        self.analyzer = analyzer
++        self.stats = stats
+ 
+-    def matches(self, part: Part, query: Query) -> dict[int, float]:
+-        """The weight of every live document of the segment that matches."""
++    def numeric(self, part: Part, query: Range) -> set[int]:
++        segment, overlay = part
++        keys = segment.number_keys.get((query.field, 1), [])
++        docs = segment.sorted_numbers.get((query.field, 1), [])
++        low = 0 if query.low is None else bisect_left(keys, (False, query.low, -1))
++        high = (
++            bisect_left(keys, (True, 0, -1))
++            if query.high is None
++            else bisect_right(keys, (False, query.high, segment.max_order + 1))
++        )
++        found = {docs[i] for i in range(low, high) if overlay.is_live(docs[i])}
++        changes = overlay.numbers.get(query.field)
++        if changes is not None:
++            for doc, value in changes.items():
++                found.discard(doc)
++                if overlay.is_live(doc) and self.in_range(value, query):
++                    found.add(doc)
++        return found
++
++    @staticmethod
++    def in_range(value: int | None, query: Range) -> bool:
++        return (
++            value is not None
++            and (query.low is None or value >= query.low)
++            and (query.high is None or value <= query.high)
++        )
++
++    def ranges(self, part: Part, query: Query) -> set[int]:
+         segment, overlay = part
+-        if not overlay.live(segment):
+-            return {}
++        if isinstance(query, Term | Phrase):
++            terms = (
++                [query.text]
++                if isinstance(query, Term)
++                else [t for t, _ in self.analyzer.phrase_terms(query.field, query.text)]
++            )
++            sets = []
++            for term in terms:
++                info = segment.info(query.field, term)
++                if info is None:
++                    return set()
++                sets.append(info.ranges)
++            candidates = set.intersection(*(set(s) for s in sets)) if sets else set()
++        elif isinstance(query, Range):
++            return {doc // RANGE for doc in self.numeric(part, query)}
++        else:
++            required = [self.ranges(part, q) for q in (*query.must, *query.filter)]
++            if required:
++                candidates = set.intersection(*required)
++            elif query.should:
++                candidates = set.union(*(self.ranges(part, q) for q in query.should))
++            else:
++                candidates = set(range((len(segment) + RANGE - 1) // RANGE))
++        return {
++            r
++            for r in candidates
++            if any(overlay.is_live(d) for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE)))
++        }
++
++    def can(self, part: Part, query: Query, r: int) -> bool:
++        segment, overlay = part
++        if not any(overlay.is_live(d) for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE))):
++            return False
+         if isinstance(query, Term):
+-            postings = segment.postings(query.field, query.text)
+-            if postings is None:
+-                return {}
+-            idf = self._stats.idf(query.field, query.text)
+-            return {
+-                doc: idf * self._norm(segment, query.field, len(positions), doc)
+-                for doc, positions in postings.items()
+-                if overlay.is_live(doc)
+-            }
++            info = segment.info(query.field, query.text)
++            return info is not None and r in info.ranges
+         if isinstance(query, Phrase):
+-            return self._phrase(part, query)
++            terms = self.analyzer.phrase_terms(query.field, query.text)
++            return bool(terms) and all(self.can(part, Term(query.field, t), r) for t, _ in terms)
+         if isinstance(query, Range):
+-            found = {}
+-            for doc in range(len(segment)):
+-                if not overlay.is_live(doc):
+-                    continue
+-                number = overlay.number(segment, query.field, doc)
+-                if (
+-                    number is not None
+-                    and (query.low is None or query.low <= number)
+-                    and (query.high is None or number <= query.high)
+-                ):
+-                    found[doc] = 0.0
+-            return found
+-        return self._bool(part, query)
++            return any(
++                overlay.is_live(d) and self.in_range(overlay.number(segment, query.field, d), query)
++                for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE))
++            )
++        if not all(self.can(part, q, r) for q in (*query.must, *query.filter)):
++            return False
++        return bool(query.must or query.filter or not query.should) or any(
++            self.can(part, q, r) for q in query.should
++        )
+ 
+-    def bound(self, segment: Segment, query: Query) -> float | None:
+-        """No document of the segment has a greater weight; None if none can match."""
++    def ceiling(self, part: Part, query: Query, r: int) -> float:
++        segment, _ = part
+         if isinstance(query, Term):
+-            return self._bound_terms(segment, query.field, [query.text])
++            info = segment.info(query.field, query.text)
++            if info is None or r not in info.ranges:
++                return 0.0
++            average = self.stats.field(query.field)[1]
++            return self.stats.idf(query.field, query.text) * maximum(info.pairs[r], average)
+         if isinstance(query, Phrase):
+-            terms = [term for term, _ in self._analyzer.phrase_terms(query.field, query.text)]
+-            return self._bound_terms(segment, query.field, terms)
++            return sum(
++                self.stats.idf(query.field, t) for t, _ in self.analyzer.phrase_terms(query.field, query.text)
++            ) * (K1 + 1)
+         if isinstance(query, Range):
+             return 0.0
+-        total = 0.0
+-        required = (*query.must, *query.filter)
+-        for number, clause in enumerate(required):
+-            bound = self.bound(segment, clause)
+-            if bound is None:
+-                return None
+-            if number < len(query.must):
+-                total += bound
+-        optional = [self.bound(segment, clause) for clause in query.should]
+-        if not required and optional and all(bound is None for bound in optional):
+-            return None
+-        for bound in optional:
+-            total += bound or 0.0
+-        return total
+-
+-    def _bound_terms(self, segment: Segment, field: str, terms: list[str]) -> float | None:
+-        infos = []
+-        for term in terms:
+-            info = segment.info(field, term)
+-            if info is None or not self._stats.frequency(field, term):
+-                return None
+-            infos.append(info)
+-        if not infos:
+-            return None
+-        frequency = min(info.max_tf for info in infos)
+-        shortest = max(info.min_length for info in infos)
+-        idf = sum(self._stats.idf(field, term) for term in terms)
+-        average = segment.length_totals[field] / segment.length_counts[field]
+-        return idf * norm(frequency, shortest, average)
+-
+-    def _norm(self, segment: Segment, field: str, frequency: int, doc: int) -> float:
+-        return norm(frequency, segment.lengths[field][doc], self._stats.field(field)[1])
++        return sum(self.ceiling(part, q, r) for q in query.must) + sum(
++            self.ceiling(part, q, r) for q in query.should if self.can(part, q, r)
++        )
+ 
+-    def _phrase(self, part: Part, query: Phrase) -> dict[int, float]:
++    def block(self, part: Part, query: Query, r: int) -> dict[int, float]:
+         segment, overlay = part
+-        terms = self._analyzer.phrase_terms(query.field, query.text)
+-        lists = []
+-        for term, _ in terms:
+-            postings = segment.postings(query.field, term)
+-            if postings is None:
++        if isinstance(query, Term):
++            average = self.stats.field(query.field)[1]
++            idf = self.stats.idf(query.field, query.text)
++            return {
++                d: idf * norm(len(p), segment.lengths[query.field][d], average)
++                for d, p in segment.block(query.field, query.text, r).items()
++                if overlay.is_live(d)
++            }
++        if isinstance(query, Phrase):
++            terms = self.analyzer.phrase_terms(query.field, query.text)
++            lists = [segment.block(query.field, t, r) for t, _ in terms]
++            if not lists:
+                 return {}
+-            lists.append(postings)
+-        if not lists:
+-            return {}
+-        found: dict[int, float] = {}
+-        for doc in min(lists, key=len):
+-            if not overlay.is_live(doc) or not all(doc in postings for postings in lists):
+-                continue
+-            frequency = phrase_frequency(terms, [postings[doc] for postings in lists], query.slop)
+-            if frequency:
+-                idf = sum(self._stats.idf(query.field, term) for term, _ in terms)
+-                found[doc] = idf * self._norm(segment, query.field, frequency, doc)
+-        return found
+-
+-    def _bool(self, part: Part, query: Bool) -> dict[int, float]:
+-        segment, overlay = part
+-        must = [self.matches(part, clause) for clause in query.must]
+-        required = must + [self.matches(part, clause) for clause in query.filter]
+-        should = [self.matches(part, clause) for clause in query.should]
++            result = {}
++            for d in min(lists, key=len):
++                if not overlay.is_live(d) or not all(d in p for p in lists):
++                    continue
++                frequency = phrase_frequency(terms, [p[d] for p in lists], query.slop)
++                if frequency:
++                    result[d] = sum(self.stats.idf(query.field, t) for t, _ in terms) * norm(
++                        frequency, segment.lengths[query.field][d], self.stats.field(query.field)[1]
++                    )
++            return result
++        if isinstance(query, Range):
++            return {
++                d: 0.0
++                for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE))
++                if overlay.is_live(d) and self.in_range(overlay.number(segment, query.field, d), query)
++            }
++        must = [self.block(part, q, r) for q in query.must]
++        required = must + [self.block(part, q, r) for q in query.filter]
++        should = [self.block(part, q, r) for q in query.should]
+         if required:
+-            docs = set(required[0]).intersection(*required[1:])
+-        elif query.should:
+-            docs = set().union(*should)
++            docs = set.intersection(*(set(p) for p in required))
++        elif should:
++            docs = set.union(*(set(p) for p in should))
+         else:
+-            docs = {doc for doc in range(len(segment)) if overlay.is_live(doc)}
++            docs = {d for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE)) if overlay.is_live(d)}
+         for clause in query.must_not:
+-            docs.difference_update(self.matches(part, clause))
+-        found = {}
+-        for doc in docs:
+-            weight = 0.0
+-            for matches in must:
+-                weight += matches[doc]
+-            for matches in should:
+-                weight += matches.get(doc, 0.0)
+-            found[doc] = weight
+-        return found
++            docs.difference_update(self.block(part, clause, r))
++        return {d: sum(p.get(d, 0.0) for p in (*must, *should)) for d in docs}
++
++    def matches(self, part: Part, query: Query) -> dict[int, float]:
++        if isinstance(query, Range):
++            return dict.fromkeys(self.numeric(part, query), 0.0)
++        result = {}
++        for r in self.ranges(part, query):
++            result.update(self.block(part, query, r))
++        return result
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/searcher.py /app/stratum/searcher.py
+--- /tmp/.app_before/stratum/searcher.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/searcher.py	2026-12-29 07:00:33.958237007 +0000
+@@ -1,21 +1,25 @@
+-"""A picture of the state of an index: segments with copies of their overlays."""
++"""Immutable pictures, bounded score traversal and ordered numeric cursors."""
+ 
+ from __future__ import annotations
+ 
+ import heapq
++from bisect import bisect_right
+ from collections.abc import Iterator, Sequence
++from itertools import count
+ 
+ from .analysis import Analyzer
+-from .api import Bool, Hit, Keyword, Query, QueryError, Sort
++from .api import Bool, Hit, Keyword, Query, QueryError, Range, Sort, Term
++from .blocks import RANGE
+ from .facets import count_values
+ from .merge import Part
++from .postings import Bounds, maximum
+ from .query import Evaluator, check_query, check_sort
+ from .stats import Stats
+ 
++Rank = tuple[bool, int, int]
+ 
+-class Searcher:
+-    """Nothing changes a searcher after it was opened."""
+ 
++class Searcher:
+     def __init__(self, analyzer: Analyzer, parts: Sequence[Part]) -> None:
+         self._analyzer = analyzer
+         self._parts = tuple(parts)
+@@ -29,59 +33,164 @@
+             check_sort(self._analyzer, sort)
+         if limit < 1:
+             raise QueryError("limit must be at least 1")
+-        place = (0, 0)
++        order = -1
+         if after is not None:
+             found = self._locate(after.key)
+             if found is None:
+                 raise QueryError("`after` is not a hit of this searcher")
+-            place = found
+-        if sort is None:
+-            return self._by_score(query, limit, None if after is None else (-after.score, *place))
+-        return self._by_number(query, limit, sort, None if after is None else (after.value, *place))
+-
+-    def _by_score(self, query: Query, limit: int, cursor: tuple[float, int, int] | None) -> list[Hit]:
+-        bounded = []
+-        for number, (segment, overlay) in enumerate(self._parts):
+-            bound = self._evaluator.bound(segment, query) if overlay.live(segment) else None
+-            if bound is not None:
+-                bounded.append((round(bound, 6), number))
+-        bounded.sort(key=lambda item: (-item[0], item[1]))
+-        best: list[tuple[float, int, int, str]] = []  # a heap of (score, -part, -doc, key), worst first
+-        for ceiling, number in bounded:
+-            segment = self._parts[number][0]
+-            if len(best) == limit and ceiling <= best[0][0]:
+-                break  # no document here or later can displace the worst one
+-            for doc, weight in self._evaluator.matches(self._parts[number], query).items():
++            order = self._parts[found[0]][0].orders[found[1]]
++        if sort is not None:
++            return self._by_number(query, limit, sort, after, order)
++        return self._by_score(query, limit, after, order)
++
++    def _by_score(self, query: Query, limit: int, after: Hit | None, order: int) -> list[Hit]:
++        best: list[tuple[float, int, str]] = []
++        cursor = None if after is None else (-after.score, order)
++        serial = count()
++        pending: list[tuple[float, int, int, int, int, Bounds | None]] = []
++        evaluator = self._evaluator
++
++        def push(number: int, node: Bounds) -> None:
++            assert isinstance(query, Term)
++            average = evaluator.stats.field(query.field)[1]
++            bound = evaluator.stats.idf(query.field, query.text) * maximum(node.pairs, average)
++            heapq.heappush(pending, (-round(bound, 6), node.first, next(serial), number, node.r, node))
++
++        for number, part in enumerate(self._parts):
++            segment, overlay = part
++            if not overlay.live(segment):
++                continue
++            if isinstance(query, Term):
++                info = segment.info(query.field, query.text)
++                if info is not None and info.tree is not None:
++                    push(number, info.tree)
++            else:
++                for r in evaluator.ranges(part, query):
++                    ceiling = round(evaluator.ceiling(part, query, r), 6)
++                    first = min(segment.orders[r * RANGE : (r + 1) * RANGE])
++                    heapq.heappush(pending, (-ceiling, first, next(serial), number, r, None))
++        while pending:
++            negative, first, _, number, r, node = heapq.heappop(pending)
++            if len(best) == limit and (-negative, -first) <= best[0][:2]:
++                continue
++            if node is not None and r < 0:
++                assert node.left is not None and node.right is not None
++                push(number, node.left)
++                push(number, node.right)
++                continue
++            part = self._parts[number]
++            if not evaluator.can(part, query, r):
++                continue
++            segment = part[0]
++            for doc, weight in evaluator.block(part, query, r).items():
+                 score = round(weight, 6)
+-                if cursor is not None and (-score, number, doc) <= cursor:
++                insertion = segment.orders[doc]
++                if cursor is not None and (-score, insertion) <= cursor:
+                     continue
+-                entry = (score, -number, -doc, segment.keys[doc])
++                entry = score, -insertion, segment.keys[doc]
+                 if len(best) < limit:
+                     heapq.heappush(best, entry)
+                 elif entry > best[0]:
+                     heapq.heapreplace(best, entry)
+-        return [Hit(key, score) for score, _, _, key in sorted(best, reverse=True)]
++        return [Hit(key, score) for score, _, key in sorted(best, reverse=True)]
+ 
+-    def _by_number(
+-        self, query: Query, limit: int, sort: Sort, cursor: tuple[int | None, int, int] | None
+-    ) -> list[Hit]:
++    @staticmethod
++    def _rank(value: int | None, sign: int, order: int) -> Rank:
++        return value is None, sign * (value or 0), order
++
++    def _ordered(
++        self, number: int, field: str, sign: int, start: Rank | None
++    ) -> Iterator[tuple[Rank, int, int]]:
++        segment, overlay = self._parts[number]
++        keys = segment.number_keys[field, sign]
++        docs = segment.sorted_numbers[field, sign]
++        changes = overlay.numbers.get(field)
++
++        def original() -> Iterator[tuple[Rank, int, int]]:
++            at = 0 if start is None else bisect_right(keys, start)
++            for i in range(at, len(docs)):
++                doc = docs[i]
++                if overlay.is_live(doc) and (changes is None or doc not in changes):
++                    yield keys[i], number, doc
++
++        changed = []
++        if changes is not None:
++            for doc, value in changes.items():
++                rank = self._rank(value, sign, segment.orders[doc])
++                if overlay.is_live(doc) and (start is None or rank > start):
++                    changed.append((rank, number, doc))
++        yield from heapq.merge(original(), sorted(changed))
++
++    def _by_number(self, query: Query, limit: int, sort: Sort, after: Hit | None, order: int) -> list[Hit]:
+         field, direction = sort
+         sign = 1 if direction == "asc" else -1
+-
+-        def order(value: int | None, number: int, doc: int) -> tuple[bool, int, int, int]:
+-            if value is None:
+-                return True, 0, number, doc
+-            return False, sign * value, sign * number, sign * doc
+-
+-        start = None if cursor is None else order(*cursor)
+-        ranked = []
+-        for number, (segment, overlay) in enumerate(self._parts):
+-            for doc, weight in self._evaluator.matches((segment, overlay), query).items():
+-                value = overlay.number(segment, field, doc)
+-                rank = order(value, number, doc)
+-                if start is None or rank > start:
+-                    ranked.append((rank, Hit(segment.keys[doc], round(weight, 6), value)))
+-        return [hit for _, hit in heapq.nsmallest(limit, ranked, key=lambda item: item[0])]
++        start = None if after is None else self._rank(after.value, sign, order)
++        streams = [self._ordered(i, field, sign, start) for i in range(len(self._parts))]
++        stream: Iterator[tuple[Rank, int, int]] = iter(heapq.merge(*streams))
++        budget: int | None = None
++        if isinstance(query, Term):
++            budget = sum(
++                16 * len(info.ranges)
++                for segment, _ in self._parts
++                if (info := segment.info(query.field, query.text)) is not None
++            )
++        elif isinstance(query, Range):
++            budget = 0
++            for segment, overlay in self._parts:
++                keys = segment.number_keys[query.field, 1]
++                low = 0 if query.low is None else bisect_right(keys, (False, query.low, -1))
++                high = (
++                    bisect_right(keys, (False, query.high, segment.max_order + 1))
++                    if query.high is not None
++                    else bisect_right(keys, (False, 2**63, -1))
++                )
++                budget += max(0, high - low) + overlay.dead.size
++                changes = overlay.numbers.get(query.field)
++                budget += 0 if changes is None else changes.size
++        cache: dict[tuple[int, int], dict[int, float]] = {}
++        result = []
++        scanned = 0
++        fallback = False
++        while True:
++            if budget is not None and scanned > budget and not fallback:
++                candidates = []
++                for number, part in enumerate(self._parts):
++                    segment, overlay = part
++                    if isinstance(query, Range):
++                        docs = self._evaluator.numeric(part, query)
++                    else:
++                        docs = {
++                            d
++                            for r in self._evaluator.ranges(part, query)
++                            for d in range(r * RANGE, min(len(segment), (r + 1) * RANGE))
++                        }
++                    for doc in docs:
++                        rank = self._rank(overlay.number(segment, field, doc), sign, segment.orders[doc])
++                        if overlay.is_live(doc) and (start is None or rank > start):
++                            candidates.append((rank, number, doc))
++                stream = iter(sorted(candidates))
++                fallback = True
++            item = next(stream, None)
++            if item is None:
++                break
++            rank, number, doc = item
++            scanned += 1
++            start = rank
++            part = self._parts[number]
++            r = doc // RANGE
++            cache_key = number, r
++            matches = cache.get(cache_key)
++            if matches is None:
++                matches = self._evaluator.block(part, query, r) if self._evaluator.can(part, query, r) else {}
++                cache[cache_key] = matches
++            if doc in matches:
++                segment, overlay = part
++                result.append(
++                    Hit(segment.keys[doc], round(matches[doc], 6), overlay.number(segment, field, doc))
++                )
++                if len(result) == limit:
++                    break
++        return result
+ 
+     def count(self, query: Query) -> int:
+         check_query(self._analyzer, query)
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/segment.py /app/stratum/segment.py
+--- /tmp/.app_before/stratum/segment.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/segment.py	2026-12-29 07:09:35.792106008 +0000
+@@ -33,10 +33,38 @@
+         terms: dict[str, dict[str, TermPostings]],
+         keywords: dict[str, KeywordColumn],
+         name: str = "",
++        orders: list[int] | None = None,
+     ) -> None:
+         self.name = name  # the file it is in; empty for the view of the buffer
+         self.keys = keys
++        self.orders = list(range(len(keys))) if orders is None else orders
++        self.max_order = max(self.orders, default=-1)
++        self.term_ids = {
++            field: {term: i for i, term in enumerate(dictionary)} for field, dictionary in terms.items()
++        }
++        self.sorted_numbers = {
++            (field, direction): sorted(
++                range(len(keys)),
++                key=lambda d: (column[d] is None, (column[d] or 0) * direction, self.orders[d]),
++            )
++            for field, column in numbers.items()
++            for direction in (1, -1)
++        }
++        self.number_keys = {
++            (field, direction): [
++                (column[d] is None, (column[d] or 0) * direction, self.orders[d])
++                for d in self.sorted_numbers[field, direction]
++            ]
++            for field, column in numbers.items()
++            for direction in (1, -1)
++        }
++        for dictionary in terms.values():
++            for info in dictionary.values():
++                info.prepare(self.orders)
+         self.stored = stored
++        self.own_values = [
++            {f: column[d] for f, column in stored.items() if column[d]} for d in range(len(keys))
++        ]
+         self.numbers = numbers
+         self.lengths = lengths
+         self.terms = terms
+@@ -44,7 +72,7 @@
+         self.doc_of = {key: doc for doc, key in enumerate(keys)}
+         self.length_totals = {name: sum(column) for name, column in lengths.items()}
+         self.length_counts = {name: sum(1 for n in column if n) for name, column in lengths.items()}
+-        self._decoded: dict[tuple[str, str], Postings] = {}
++        self._decoded: dict[tuple[str, str, int], Postings] = {}
+ 
+     def __len__(self) -> int:
+         return len(self.keys)
+@@ -52,18 +80,30 @@
+     def info(self, field: str, term: str) -> TermPostings | None:
+         return self.terms.get(field, {}).get(term)
+ 
+-    def postings(self, field: str, term: str) -> Postings | None:
+-        found = self._decoded.get((field, term))
++    def block(self, field: str, term: str, r: int) -> Postings:
++        key = (field, term, r)
++        found = self._decoded.get(key)
+         if found is None:
+             info = self.info(field, term)
+-            if info is None:
+-                return None
+-            found = self._decoded[field, term] = info.decode()
++            if info is None or r not in info.ranges:
++                return {}
++            found = self._decoded[key] = info.blocks.decode(r)
++        return found
++
++    def postings(self, field: str, term: str) -> Postings | None:
++        info = self.info(field, term)
++        if info is None:
++            return None
++        found: Postings = {}
++        for r in info.pairs:
++            found.update(self.block(field, term, r))
+         return found
+ 
+     def encode(self) -> bytes:
+         out = Writer()
+         out.uint(len(self))
++        for order in self.orders:
++            out.uint(order)
+         for key in self.keys:
+             out.text(key)
+         out.uint(len(self.numbers))
+@@ -104,6 +144,7 @@
+         count = source.uint()
+         if count > len(data):
+             raise StorageError("impossible document count")
++        orders = [source.uint() for _ in range(count)]
+         keys = [source.text() for _ in range(count)]
+         numbers = {source.text(): [source.optional() for _ in range(count)] for _ in range(source.uint())}
+         stored: dict[str, list[tuple[str, ...]]] = {}
+@@ -122,7 +163,7 @@
+             values = [source.text() for _ in range(source.uint())]
+             keywords[field] = KeywordColumn(values, [tuple(source.ascending()) for _ in range(count)])
+         source.done()
+-        return cls(keys, stored, numbers, lengths, terms, keywords, name)
++        return cls(keys, stored, numbers, lengths, terms, keywords, name, orders)
+ 
+ 
+ @dataclass(frozen=True)
+@@ -133,6 +174,7 @@
+     values: Values
+     numbers: dict[str, int]
+     analysed: Analysed
++    order: int = 0
+ 
+ 
+ class SegmentBuilder:
+@@ -156,7 +198,7 @@
+         for name in self._keywords:
+             values = sorted(terms[name])
+             ordinal = {value: number for number, value in enumerate(values)}
+-            ords = [tuple(sorted(ordinal[v] for v in d.values.get(name, ()))) for d in documents]
++            ords = [tuple(sorted({ordinal[v] for v in d.analysed.terms.get(name, {})})) for d in documents]
+             keywords[name] = KeywordColumn(values, ords)
+         return Segment(
+             [d.key for d in documents],
+@@ -165,4 +207,5 @@
+             lengths,
+             terms,
+             keywords,
++            orders=[d.order for d in documents],
+         )
+diff -ruN -x target -x __pycache__ /tmp/.app_before/stratum/stats.py /app/stratum/stats.py
+--- /tmp/.app_before/stratum/stats.py	2026-12-29 06:51:48.858092000 +0000
++++ /app/stratum/stats.py	2026-12-29 07:00:33.959237007 +0000
+@@ -19,11 +19,11 @@
+         found = self._fields.get(name)
+         if found is None:
+             count = total = 0
+-            for segment, _ in self._parts:
++            for segment, overlay in self._parts:
+                 if name not in segment.lengths:
+                     continue
+-                count += segment.length_counts[name]
+-                total += segment.length_totals[name]
++                count += segment.length_counts[name] - overlay.counts.get(name, 0)
++                total += segment.length_totals[name] - overlay.totals.get(name, 0)
+             found = self._fields[name] = (count, total / count if count else 1.0)
+         return found
+ 
+@@ -31,10 +31,16 @@
+         """The number of documents that have the term."""
+         found = self._frequencies.get((field, term))
+         if found is None:
+-            infos = (segment.info(field, term) for segment, _ in self._parts)
+-            found = sum(info.doc_count for info in infos if info is not None)
++            found = 0
++            for segment, overlay in self._parts:
++                info = segment.info(field, term)
++                if info is not None:
++                    changes = overlay.frequencies.get(field)
++                    removed = 0 if changes is None else changes.get(segment.term_ids[field][term], 0)
++                    found += info.doc_count - removed
+             self._frequencies[field, term] = found
+         return found
+ 
+     def idf(self, field: str, term: str) -> float:
+-        return idf(self.field(field)[0], self.frequency(field, term))
++        count = self.field(field)[0]
++        return idf(count, self.frequency(field, term)) if count else 0.0
+diff -ruN -x target -x __pycache__ /tmp/.app_before/tests/test_durability_regressions.py /app/tests/test_durability_regressions.py
+--- /tmp/.app_before/tests/test_durability_regressions.py	1970-01-01 00:00:00.000000000 +0000
++++ /app/tests/test_durability_regressions.py	2026-12-29 07:05:58.955198005 +0000
+@@ -0,0 +1,269 @@
++"""Failure atomicity, retry, generation retention and crash publication."""
++
++from collections.abc import Iterable
++
++import pytest
++
++from stratum import (
++    Bool,
++    CommitError,
++    Config,
++    Directory,
++    Index,
++    MergeError,
++    Number,
++    Schema,
++    StorageError,
++    StratumError,
++    Term,
++    Text,
++)
++from stratum.blocks import meter
++
++SCHEMA: Schema = {"t": Text(), "n": Number()}
++
++
++def documents(index: Index) -> dict[str, dict[str, str | int | list[str]] | None]:
++    searcher = index.searcher()
++    return {h.key: searcher.get(h.key) for h in searcher.search(Bool(), 100)}
++
++
++@pytest.mark.parametrize("operation", ["prepare", "commit", "put", "flush"])
++def test_failed_storage_calls_are_atomic_and_retryable(operation: str) -> None:
++    failures = 0
++    for stop in range(12):
++        disk = Directory()
++        index = Index.create(disk, SCHEMA, Config(buffer_docs=2))
++        index.put("a", {"t": "x", "n": 1})
++        index.put("b", {"t": "x", "n": 2})
++        committed = index.commit()
++        index.hold()
++        index.delete("b")
++        index.set_number("a", "n", 7)
++        merge = index.begin_merge([s.name for s in index.segments()])
++        index.put("c", {"t": "buffer"})
++        before = documents(index)
++        parts = index.segments()
++        disk.fail_after(stop)
++        try:
++            if operation == "prepare":
++                index.prepare_commit()
++            elif operation == "commit":
++                index.commit()
++            elif operation == "put":
++                index.put("a", {"t": "replacement", "n": 9})
++            else:
++                index.flush()
++        except StorageError:
++            failures += 1
++            assert documents(index) == before
++            assert index.segments() == parts
++            assert documents(Index.open(disk.crash(), SCHEMA, generation=committed)) == {
++                "a": {"t": ["x"], "n": 1},
++                "b": {"t": ["x"], "n": 2},
++            }
++            with pytest.raises(CommitError):
++                index.publish()
++            # A failed prepare must not lose the fact that segment files need syncing.
++            index.commit()
++            assert documents(Index.open(disk.crash(), SCHEMA)) == before
++            merge.run()
++            index.finish_merge(merge)
++            assert documents(index) == before
++        else:
++            disk.fail_after(None)
++    assert failures > 0
++
++
++def test_number_only_commits_persist_every_change_and_removal() -> None:
++    disk = Directory()
++    index = Index.create(disk, SCHEMA)
++    index.put("a", {"n": 1})
++    index.put("b", {})
++    index.commit()
++    for value in (2, 3, None, 1, -4, 0):
++        index.set_number("a", "n", value)
++        index.set_number("b", "n", value)
++        index.commit()
++        expected = {} if value is None else {"n": value}
++        reopened = Index.open(disk.crash(), SCHEMA)
++        assert reopened.searcher().get("a") == expected
++        assert reopened.searcher().get("b") == expected
++
++
++def test_cancelled_and_failed_preparations_do_not_poison_later_commits() -> None:
++    for stop in range(8):
++        disk = Directory()
++        index = Index.create(disk, SCHEMA)
++        for key in "abcd":
++            index.put(key, {"t": "x", "n": 1})
++        index.commit()
++        index.delete("a")
++        index.set_number("b", "n", 10)
++        disk.fail_after(stop)
++        try:
++            index.prepare_commit()
++        except StorageError:
++            pass
++        else:
++            disk.fail_after(None)
++            index.cancel_commit()
++        index.set_number("b", "n", None)
++        index.delete("c")
++        expected = documents(index)
++        index.commit()
++        assert documents(Index.open(disk.crash(), SCHEMA)) == expected
++
++
++def test_failed_merge_run_can_retry_and_failed_maybe_merge_leaves_no_busy_input() -> None:
++    disk = Directory()
++    index = Index.create(disk, SCHEMA, Config(max_segments=1))
++    for key in "abc":
++        index.put(key, {"t": "x"})
++        index.flush()
++    merge = index.begin_merge([s.name for s in index.segments()][:2])
++    disk.fail_after(0)
++    with pytest.raises(StorageError):
++        merge.run()
++    assert [s.docs for s in index.segments()] == [1, 1, 1]
++    merge.run()
++    index.finish_merge(merge)
++    disk.fail_after(0)
++    with pytest.raises(StorageError):
++        index.maybe_merge()
++    index.maybe_merge()
++    assert len(index.segments()) <= 1
++    assert list(documents(index)) == list("abc")
++
++
++def test_pending_and_held_commits_survive_merge_finish_abort_and_publish() -> None:
++    disk = Directory()
++    index = Index.create(disk, SCHEMA)
++    for key in "abcd":
++        index.put(key, {"t": "x"})
++        index.flush()
++    held = index.commit()
++    index.hold()
++    names = [s.name for s in index.segments()]
++    first = index.begin_merge(names[:2])
++    second = index.begin_merge(names[2:])
++    first.run()
++    index.prepare_commit()
++    index.finish_merge(first)
++    index.publish()
++    # Publishing must preserve inputs still needed by another merge.
++    second.run()
++    index.abort_merge(second)
++    index.delete("a")
++    index.commit()
++    assert list(documents(Index.open(disk.crash(), SCHEMA, generation=held))) == list("abcd")
++    assert list(documents(Index.open(disk.crash(), SCHEMA))) == list("bcd")
++    index.release(held)
++    latest = index.commit()
++    for name in disk.names():
++        missing = disk.crash()
++        missing.delete(name)
++        with pytest.raises(StratumError):
++            Index.open(missing, SCHEMA, generation=latest)
++
++
++def test_opening_an_older_generation_publishes_above_all_existing_generations() -> None:
++    disk = Directory()
++    index = Index.create(disk, SCHEMA)
++    index.put("a", {})
++    old = index.commit()
++    index.hold()
++    index.put("b", {})
++    newer = index.commit()
++    index = Index.open(disk, SCHEMA, generation=old)
++    index.put("c", {})
++    assert index.commit() > newer
++    assert list(documents(Index.open(disk.crash(), SCHEMA))) == ["a", "c"]
++    with pytest.raises(CommitError):
++        Index.open(disk, SCHEMA, generation=newer)
++
++
++class ObservedDirectory(Directory):
++    """Record crashes between directory operations without looking inside the directory."""
++
++    def __init__(self) -> None:
++        super().__init__()
++        self.cuts: list[Directory] = []
++        self.record = False
++        self.reads = 0
++        self.writes = 0
++
++    def write(self, name: str, data: bytes) -> None:
++        super().write(name, data)
++        self.writes += 1
++        self.capture()
++
++    def sync(self, names: Iterable[str]) -> None:
++        super().sync(names)
++        self.capture()
++
++    def rename(self, old: str, new: str) -> None:
++        super().rename(old, new)
++        self.capture()
++
++    def delete(self, name: str) -> None:
++        super().delete(name)
++        self.capture()
++
++    def read(self, name: str) -> bytes:
++        self.reads += 1
++        return super().read(name)
++
++    def capture(self) -> None:
++        if self.record:
++            self.cuts.append(self.crash())
++
++
++def test_every_crash_cut_keeps_last_and_held_generations_complete() -> None:
++    disk = ObservedDirectory()
++    index = Index.create(disk, SCHEMA)
++    index.put("a", {"t": "old", "n": 1})
++    held = index.commit()
++    index.hold()
++    index.put("b", {"t": "middle"})
++    index.commit()
++    previous = documents(index)
++    index.delete("a")
++    index.set_number("b", "n", 12)
++    index.put("c", {"t": "new"})
++    expected = documents(index)
++    disk.record = True
++    index.commit()
++    seen_new = False
++    for cut in disk.cuts:
++        assert documents(Index.open(cut, SCHEMA, generation=held)) == {"a": {"t": ["old"], "n": 1}}
++        actual = documents(Index.open(cut, SCHEMA))
++        assert actual == expected or (actual == previous and not seen_new)
++        seen_new |= actual == expected
++    assert seen_new
++
++
++def test_memory_operations_do_no_io_or_hidden_postings_decoding() -> None:
++    disk = ObservedDirectory()
++    index = Index.create(disk, SCHEMA)
++    for key in "abc":
++        index.put(key, {"t": "x", "n": 1})
++    index.commit()
++    index = Index.open(disk, SCHEMA)
++    reads, writes, decoded = disk.reads, disk.writes, meter.decoded
++    searcher = index.searcher()
++    assert searcher.get("a") == {"t": ["x"], "n": 1}
++    assert index.delete("a")
++    assert index.set_number("b", "n", 2)
++    merge = index.begin_merge([s.name for s in index.segments()])
++    assert (disk.reads, disk.writes, meter.decoded) == (reads, writes, decoded)
++    merge.run()
++    reads, writes, decoded = disk.reads, disk.writes, meter.decoded
++    index.finish_merge(merge)
++    assert (disk.reads, disk.writes, meter.decoded) == (reads, writes, decoded)
++    reads, writes = disk.reads, disk.writes
++    assert searcher.count(Term("t", "x")) == 3
++    assert (disk.reads, disk.writes) == (reads, writes)
++    index.rollback()
++    with pytest.raises(MergeError):
++        index.finish_merge(merge)
+diff -ruN -x target -x __pycache__ /tmp/.app_before/tests/test_resource_regressions.py /app/tests/test_resource_regressions.py
+--- /tmp/.app_before/tests/test_resource_regressions.py	1970-01-01 00:00:00.000000000 +0000
++++ /app/tests/test_resource_regressions.py	2026-12-29 07:13:09.241797010 +0000
+@@ -0,0 +1,211 @@
++"""Contract bounds for decoding, sharing pictures and incremental publication."""
++
++import gc
++import math
++import sys
++import tracemalloc
++from collections.abc import Callable
++from pathlib import Path
++from types import CodeType
++
++import stratum
++from stratum import Bool, Config, Directory, Index, Keyword, Number, Range, Schema, Sort, Term, Text
++from stratum.blocks import meter
++
++
++def work(call: Callable[[], object]) -> int:
++    package = Path(stratum.__file__).parent
++    fixed = {"api.py", "blocks.py", "directory.py"}
++    files = {str(path) for path in package.rglob("*.py") if path.name not in fixed}
++    instructions = 0
++    monitoring = sys.monitoring
++
++    def step(code: CodeType, offset: int) -> object:
++        nonlocal instructions
++        if code.co_filename not in files:
++            return monitoring.DISABLE
++        instructions += 1
++        return None
++
++    monitoring.use_tool_id(4, "work")
++    monitoring.register_callback(4, monitoring.events.INSTRUCTION, step)
++    gc.collect()
++    tracemalloc.start()
++    monitoring.set_events(4, monitoring.events.INSTRUCTION)
++    try:
++        call()
++    finally:
++        monitoring.set_events(4, 0)
++        peak = tracemalloc.get_traced_memory()[1]
++        tracemalloc.stop()
++        monitoring.register_callback(4, monitoring.events.INSTRUCTION, None)
++        monitoring.free_tool_id(4)
++    return instructions + peak // 32
++
++
++def test_top_term_and_numeric_pages_skip_irrelevant_blocks() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=10000))
++    for i in range(1024):
++        index.put(str(i), {"t": "x " * (12 if i == 900 else 1) + "z " * 12, "n": i})
++    index.commit()
++    for direction, expected in (("asc", "0"), ("desc", "1023")):
++        searcher = Index.open(directory.crash(), schema).searcher()
++        before = meter.decoded
++        sort: Sort = ("n", "asc" if direction == "asc" else "desc")
++        hits = searcher.search(Term("t", "x"), 1, sort)
++        assert [h.key for h in hits] == [expected]
++        assert meter.decoded - before <= 1
++        before = meter.decoded
++        page = searcher.search(Term("t", "x"), 1, sort, hits[-1])
++        assert [h.key for h in page] == ["1" if direction == "asc" else "1022"]
++        assert meter.decoded - before <= 1
++    searcher = Index.open(directory.crash(), schema).searcher()
++    before = meter.decoded
++    assert [h.key for h in searcher.search(Term("t", "x"), 1)] == ["900"]
++    assert meter.decoded - before <= 1
++
++
++def test_required_range_intersection_gates_all_query_blocks() -> None:
++    schema: Schema = {"t": Text(), "k": Keyword(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=10000))
++    for i in range(512):
++        index.put(str(i), {"t": "x y", "k": "a", "n": i})
++    index.commit()
++    query = Bool(
++        must=(Term("t", "x"),),
++        filter=(Range("n", 80, 95),),
++        should=(Term("t", "y"),),
++        must_not=(Term("k", "absent"),),
++    )
++    for operation in ("count", "facet", "delete"):
++        writer = Index.open(directory.crash(), schema)
++        searcher = writer.searcher()
++        before = meter.decoded
++        if operation == "count":
++            assert searcher.count(query) == 16
++        elif operation == "facet":
++            assert searcher.facet("k", query) == {"a": 16}
++        else:
++            assert writer.delete_where(query) == 16
++        assert meter.decoded - before <= 2
++
++
++def test_pictures_edits_merge_finish_and_rollback_have_bounded_work() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=30000))
++    for i in range(20000):
++        index.put(str(i), {"t": "x", "n": i})
++    index.commit()
++    for i in range(1500):
++        index.delete(str(i))
++        index.set_number(str(i + 2000), "n", -i)
++    old = index.searcher()
++    index.prepare_commit()
++    held = index.hold()
++    merge = index.begin_merge([s.name for s in index.segments()])
++    merge.run()
++    assert work(index.searcher) <= 2500
++    # w is three: one text token, one text value, one number.
++    assert work(lambda: index.delete("19999")) <= 12000 + 500 + 300 * 3
++    assert work(lambda: index.set_number("19998", "n", 4)) <= 12000 + 500 + 300 * 3
++    assert work(lambda: index.finish_merge(merge)) <= 12000 + 1000 + 2 * (12000 + 300 * 3)
++    assert old.get("19999") == {"t": ["x"], "n": 19999}
++    index.publish()
++    assert index.hold() != held
++    assert work(index.rollback) <= 12000 + 1000
++
++
++def test_equal_score_and_sparse_numeric_queries_do_bounded_work() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=30000))
++    for i in range(20000):
++        index.put(str(i), {"t": "rare" if i == 19999 else "common", "n": i})
++    index.commit()
++    searcher = Index.open(directory.crash(), schema).searcher()
++    # One equal-score range precedes the first hit, so r = 1.
++    assert work(lambda: searcher.search(Term("t", "common"), 1)) <= 25000 + 2000 + 400 + 20000
++    # x=20000, y=16: sorting must be able to follow a sparse posting list.
++    assert work(lambda: searcher.search(Term("t", "rare"), 1, ("n", "asc"))) <= 27000 + 5000 * 16
++    assert work(lambda: searcher.count(Range("n", 19999, 19999))) <= 27000 + 5000
++    assert work(lambda: searcher.search(Bool(), 1, ("n", "desc"))) <= 27000 + 5000
++
++
++def test_small_commits_amortize_changes_and_bound_file_count() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=10000))
++    n = 2048
++    for i in range(n):
++        index.put(str(i), {"t": "long " * 30, "n": i})
++    index.commit()
++    # This history predates the measured series.
++    for i in range(1024):
++        index.delete(str(i))
++        index.set_number(str(i + 1024), "n", -i)
++    index.commit()
++    index.flush()
++    written = directory.written
++    for c in range(1, 101):
++        assert index.set_number(str(1024 + c), "n", c)
++        index.commit()
++        bound = c * 600 + 60 * c * (1 + math.log2(1 + n)) + 40 * n
++        assert directory.written - written <= bound
++        assert len(directory.names()) <= 3 + 2 + math.log2(1 + n)
++    assert Index.open(directory.crash(), schema).searcher().get("1124") == {"t": ["long " * 30], "n": 100}
++
++
++def test_unequal_commit_batches_still_use_logarithmically_many_files() -> None:
++    directory = Directory()
++    index = Index.create(directory, {"n": Number()}, Config(buffer_docs=1000))
++    for i in range(512):
++        index.put(str(i), {"n": i})
++    index.commit()
++    for size in range(20, 0, -1):
++        for i in range(size):
++            index.set_number(str(i), "n", size)
++        index.commit()
++        assert len(directory.names()) <= 3 + 2 + math.log2(513)
++
++
++def test_compacting_old_changes_fits_the_new_series_work_and_byte_budget() -> None:
++    schema: Schema = {"a": Number(), "b": Number()}
++    directory = Directory()
++    n = 2048
++    index = Index.create(directory, schema, Config(buffer_docs=10000))
++    for i in range(n):
++        index.put(str(i), {"a": i, "b": i})
++    index.commit()
++    for i in range(n):
++        index.set_number(str(i), "a", -i)
++        index.set_number(str(i), "b", -i)
++    index.commit()
++    for i in range(n - 1):
++        index.set_number(str(i), "a", i)
++    index.commit()
++    index.flush()  # Start a series with substantial history outside its budget.
++    index.set_number(str(n - 1), "a", -1)
++    written = directory.written
++    files = len(directory.names())
++    measured = work(index.prepare_commit)
++    files = max(files, len(directory.names()))
++    measured += work(index.publish)
++    bound = 20000 + 3000 + 2000 * files + 600 * (1 + math.log2(1 + n)) + 150 * n
++    assert measured <= bound
++    assert directory.written - written <= 600 + 60 * (1 + math.log2(1 + n)) + 40 * n
++
++
++def test_deletion_statistics_batch_many_distinct_terms() -> None:
++    index = Index.create(Directory(), {"t": Text()}, Config(buffer_docs=1000))
++    for doc in range(256):
++        index.put(str(doc), {"t": " ".join(f"word{200 * doc + at}" for at in range(200))})
++    index.flush()
++    merge = index.begin_merge([s.name for s in index.segments()])
++    merge.run()
++    assert work(lambda: index.delete("255")) <= 12000 + 500 + 300 * 201
++    assert work(lambda: index.finish_merge(merge)) <= 12000 + 1000 + 12000 + 300 * 201
++    assert index.searcher().count(Term("t", "word51000")) == 0
+diff -ruN -x target -x __pycache__ /tmp/.app_before/tests/test_state_regressions.py /app/tests/test_state_regressions.py
+--- /tmp/.app_before/tests/test_state_regressions.py	1970-01-01 00:00:00.000000000 +0000
++++ /app/tests/test_state_regressions.py	2026-12-29 07:09:35.776106008 +0000
+@@ -0,0 +1,262 @@
++"""Analysis, ranking, snapshots and interleaved merges through the public API."""
++
++import math
++import random
++from typing import Any
++
++import pytest
++
++from stratum import (
++    K1,
++    B,
++    Bool,
++    Config,
++    Directory,
++    DocumentError,
++    Fields,
++    Hit,
++    Index,
++    Keyword,
++    MergeError,
++    Number,
++    Phrase,
++    Query,
++    QueryError,
++    Range,
++    Schema,
++    Sort,
++    Term,
++    Text,
++)
++
++
++def test_value_boundaries_copies_and_synonym_sets() -> None:
++    schema: Schema = {
++        "source": Text(copy_to=("target", "tags")),
++        "tags": Keyword(copy_to=("target",)),
++        "target": Text(stopwords=frozenset({"the"}), gap=3, synonyms={"x": ("x", "alias", "alias", "the")}),
++    }
++    index = Index.create(Directory(), schema)
++    index.put(
++        "a", {"source": ["copied", "last"], "tags": ["tag", "tag"], "target": ["x the", "", "!!!", "next"]}
++    )
++    searcher = index.searcher()
++    # Own values precede all copies, even if the source precedes the target in the schema.
++    assert searcher.count(Phrase("target", "next copied", 3)) == 1
++    assert searcher.count(Phrase("target", "last tag", 3)) == 1
++    assert searcher.count(Phrase("target", "copied last")) == 0
++    assert searcher.count(Phrase("target", "x next", 3)) == 0
++    assert searcher.count(Phrase("target", "x the next", 3)) == 1
++    assert searcher.count(Term("target", "the")) == 1
++    assert searcher.facet("tags") == {"tag": 1, "copied": 1, "last": 1}
++    assert searcher.get("a") == {
++        "source": ["copied", "last"],
++        "tags": ["tag", "tag"],
++        "target": ["x the", "", "!!!", "next"],
++    }
++    # x and its duplicate synonym occupy one position; field length is six.
++    assert searcher.search(Term("target", "x")) == [Hit("a", round(math.log(4 / 3), 6))]
++
++
++@pytest.mark.parametrize("text,slop", [("x x", 1), ("x x x", 5), ("x y x", 5)])
++def test_phrase_repetitions_require_distinct_positions(text: str, slop: int) -> None:
++    index = Index.create(Directory(), {"t": Text(synonyms={"x": ("y",)})})
++    index.put("single", {"t": "x"})
++    assert index.searcher().count(Phrase("t", text, slop)) == 0
++
++
++def test_phrase_frequency_requires_an_attained_minimum_shift() -> None:
++    index = Index.create(Directory(), {"t": Text()})
++    index.put("a", {"t": "a b a"})
++    # Only the placement (0, 2) fits; its minimum shift is zero.
++    frequency = 1
++    idf = math.log(4 / 3)
++    expected = round(2 * idf * frequency * (K1 + 1) / (frequency + K1), 6)
++    assert index.searcher().search(Phrase("t", "a a", 2)) == [Hit("a", expected)]
++
++
++def test_number_changes_do_not_change_any_existing_picture() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema)
++    index.put("a", {"t": "x", "n": 1})
++    buffered = index.searcher()
++    index.set_number("a", "n", 2)
++    assert index.searcher().get("a") == {"t": ["x"], "n": 2}
++    assert buffered.get("a") == {"t": ["x"], "n": 1}
++    index.commit()
++    index.set_number("a", "n", 3)
++    changed = index.searcher()
++    index.prepare_commit()
++    index.set_number("a", "n", 4)
++    index.publish()
++    assert changed.get("a") == {"t": ["x"], "n": 3}
++    assert Index.open(directory.crash(), schema).searcher().get("a") == {"t": ["x"], "n": 3}
++    index.set_number("a", "n", None)
++    assert changed.count(Range("n", 3, 3)) == 1
++    index.rollback()
++    assert index.searcher().get("a") == changed.get("a")
++
++
++def test_merge_replays_changes_and_preserves_global_order() -> None:
++    schema: Schema = {"t": Text(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema)
++    for key in "abcdef":
++        index.put(key, {"t": "x", "n": 7})
++        index.flush()
++    names = [s.name for s in index.segments()]
++    first = index.begin_merge([names[4], names[0], names[2]])
++    second = index.begin_merge([names[5], names[1], names[3]])
++    first.run()
++    index.delete("a")
++    index.set_number("c", "n", 20)
++    index.put("e", {"t": "x", "n": 7})
++    index.set_number("d", "n", None)
++    second.run()
++    before = index.searcher()
++    index.prepare_commit()
++    index.finish_merge(second)
++    index.finish_merge(first)
++    index.publish()
++    after = index.searcher()
++    assert [h.key for h in after.search(Bool(), 20)] == list("bcdf e".replace(" ", ""))
++    for query in (Bool(), Term("t", "x"), Range("n", 8)):
++        for sort in (None, ("n", "asc"), ("n", "desc")):
++            assert after.search(query, 20, sort) == before.search(query, 20, sort)
++    index.commit()
++    reopened = Index.open(directory.crash(), schema).searcher()
++    assert reopened.search(Bool(), 20) == after.search(Bool(), 20)
++    assert reopened.get("a") is None
++    assert reopened.get("c") == {"t": ["x"], "n": 20}
++    assert reopened.get("d") == {"t": ["x"]}
++
++
++def test_rollback_closes_merge_handles_and_restores_unchanged_commit() -> None:
++    index = Index.create(Directory(), {"t": Text(), "n": Number()})
++    index.put("a", {"t": "x", "n": 1})
++    index.commit()
++    index.set_number("a", "n", 2)
++    index.delete("a")
++    merge = index.begin_merge([s.name for s in index.segments()])
++    index.rollback()
++    with pytest.raises(MergeError):
++        merge.run()
++    assert index.searcher().get("a") == {"t": ["x"], "n": 1}
++
++
++def test_scores_use_live_global_statistics_and_round_only_once() -> None:
++    schema: Schema = {"t": Text()}
++    index = Index.create(Directory(), schema)
++    index.put("old", {"t": "x " * 80})
++    index.flush()
++    index.put("a", {"t": "x"})
++    index.flush()
++    index.put("b", {"t": "x y y"})
++    index.delete("old")
++    fresh = Index.create(Directory(), schema)
++    fresh.put("a", {"t": "x"})
++    fresh.put("b", {"t": "x y y"})
++    q = Bool(should=(Term("t", "x"),) * 11)
++    assert index.searcher().search(q) == fresh.searcher().search(q)
++    expected = math.log(1 + 0.5 / 2.5) * (K1 + 1) / (1 + K1 * (1 - B + B / 2))
++    assert index.searcher().search(q)[0] == Hit("a", round(11 * expected, 6))
++
++
++def test_descending_ties_and_pages_use_insertion_order() -> None:
++    index = Index.create(Directory(), {"n": Number()})
++    for key in "abcdef":
++        index.put(key, {"n": 5} if key < "e" else {})
++        index.flush()
++    searcher = index.searcher()
++    hits = searcher.search(Bool(), 20, ("n", "desc"))
++    assert [h.key for h in hits] == list("abcdef")
++    pages: list[Hit] = []
++    while page := searcher.search(Bool(), 1, ("n", "desc"), pages[-1] if pages else None):
++        pages += page
++    assert pages == hits
++
++
++def test_validation_is_recursive_and_has_no_side_effects() -> None:
++    index = Index.create(Directory(), {"t": Text(), "n": Number()}, Config(buffer_docs=2))
++    index.put("a", {"t": "x"})
++    invalid: list[dict[str, Any]] = [{"missing": 1}, {"n": True}, {"t": ["valid", 2]}]
++    for fields in invalid:
++        with pytest.raises(DocumentError):
++            index.put("a", fields)
++    for query in (Term("missing", "x"), Range("t"), Phrase("t", "x", -1)):
++        with pytest.raises(QueryError):
++            index.delete_where(Bool(must_not=(Bool(filter=(query,)),)))
++    assert index.segments() == ()
++    assert index.searcher().get("a") == {"t": ["x"]}
++
++
++def test_transparency_under_mixed_operations() -> None:
++    schema: Schema = {"t": Text(gap=2), "k": Keyword(), "n": Number()}
++    directory = Directory()
++    index = Index.create(directory, schema, Config(buffer_docs=4))
++    state: dict[str, dict[str, str | int | list[str]]] = {}
++    randomizer = random.Random(471)
++    queries: tuple[Query, ...] = (
++        Bool(),
++        Term("t", "x"),
++        Phrase("t", "x y", 2),
++        Range("n", 1, 4),
++        Bool(should=(Term("t", "y"), Term("k", "a"))),
++    )
++    sorts: tuple[Sort | None, ...] = (None, ("n", "asc"), ("n", "desc"))
++    texts: list[str | list[str]] = ["x y", "y x x", "z", ["x", "y"]]
++    for turn in range(45):
++        key = str(randomizer.randrange(8))
++        action = randomizer.randrange(5)
++        if action < 2:
++            fields: Fields = {
++                "t": randomizer.choice(texts),
++                "k": [randomizer.choice("ab")] * 2,
++                "n": randomizer.randrange(6),
++            }
++            state.pop(key, None)
++            state[key] = dict(fields)
++            index.put(key, fields)
++        elif action == 2:
++            assert index.delete(key) == (state.pop(key, None) is not None)
++        else:
++            value = randomizer.choice([None, 0, 9])
++            assert index.set_number(key, "n", value) == (key in state)
++            if key in state:
++                if value is None:
++                    state[key].pop("n", None)
++                else:
++                    state[key]["n"] = value
++        if turn % 3 == 0:
++            index.flush()
++        if turn % 7 == 0 and index.segments():
++            names = [s.name for s in index.segments()][::-1]
++            merge = index.begin_merge(names)
++            merge.run()
++            index.finish_merge(merge)
++        if turn % 11 == 0:
++            index.commit()
++            directory = directory.crash()
++            # Continue with the directory owned by this writer.
++            index = Index.open(directory, schema, Config(buffer_docs=4))
++        fresh = Index.create(Directory(), schema)
++        for stored_key, fields in state.items():
++            fresh.put(stored_key, fields)
++        actual, expected = index.searcher(), fresh.searcher()
++        for query in queries:
++            assert actual.count(query) == expected.count(query)
++            assert actual.facet("k", query) == expected.facet("k", query)
++            for sort in sorts:
++                assert actual.search(query, 20, sort) == expected.search(query, 20, sort)
++        for stored_key in map(str, range(8)):
++            assert actual.get(stored_key) == expected.get(stored_key)
++
++
++def test_score_pruning_uses_global_average_in_each_segment() -> None:
++    index = Index.create(Directory(), {"t": Text()})
++    index.put("short", {"t": "x"})
++    index.flush()
++    index.put("long", {"t": "x x " + "z " * 98})
++    index.flush()
++    assert [h.key for h in index.searcher().search(Term("t", "x"), 1)] == ["short"]

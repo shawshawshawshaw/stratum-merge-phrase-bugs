@@ -1,0 +1,4 @@
+gpt-5.6-sol-1 error {'reward': 0.0, 'code_quality': 0.0, 'test_quality': 0.0, 'scope': 0.0, 'style': 0.0, 'blocked': 0, 'resolved': 0}
+gpt-5.6-sol-2 error {'reward': 0.0, 'code_quality': 0.0, 'test_quality': 0.0, 'scope': 0.0, 'style': 0.0, 'blocked': 0, 'resolved': 0}
+gpt-5.6-sol-3 error {'reward': 0.0, 'code_quality': 0.0, 'test_quality': 0.0, 'scope': 0.0, 'style': 0.0, 'blocked': 0, 'resolved': 0}
+not started: none

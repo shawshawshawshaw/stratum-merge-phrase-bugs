@@ -1,0 +1,137 @@
+{
+  "reward": 0.7226,
+  "code_quality": 18.333333333333332,
+  "test_quality": 17.258064516129032,
+  "scope": 18.333333333333332,
+  "style": 18.333333333333332,
+  "blocked": 0,
+  "resolved": 0,
+  "blocked_reasons": [],
+  "hidden_passed": 11,
+  "details": {
+    "hidden": {
+      "test_01_deletes_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_02_numbers_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_03_value_gaps_and_positions": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_04_lengths_and_statistics": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_05_phrases": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_06_order_and_paging": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_07_buffer_and_replacement": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_08_searchers_are_pictures": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_09_facets_and_copies": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_10_commits_and_crashes": {
+        "state": "failed",
+        "detail": "AssertionError: StorageError without a failing directory operation\nassert 0 > 0\n +  where 0 = <test_hidden.Spy object at 0xffffb1c65700>.fired\n +    where <test_hidden.Spy object at 0xffffb1c65700> = <test_hidden.Duo object at 0xffffb1d63710>.d\nself = <test_hidden.Duo object at 0xffffb1d63710>\nreal = <bound method Index.commit of <stratum.index.Index object at 0xffffb1c658e0>>\n\n    def _call[T](\n        self, real: Callable[[], T], *, keeps: bool = False, limit: int | None = 0\n    ) -> tuple[T] | None:\n        \"\"\"Run a call, with the armed failure if there is one. None if it failed.\"\"\"\n        before = self.solid()\n        fired = self.d.fired\n        if self.fail is not None:\n            self.d.fail_after(self.fail)\n            self.fail = None\n        start = meter.decoded\n        out: tuple[T] | None = None\n        try:\n>           out = (real(),)\n\ntest_hidden.py:510: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n../solution-aq3yuof9/stratum/index.py:314: in commit\n    transaction.publish(commit)\n../solution-aq3yuof9/stratum/commit.py:126: in publish\n    self.directory.rename(self.pending, commit.manifest)\ntest_hidden.py:98: in rename\n    self._watched(partial(super().rename, old, new))\ntest_hidden.py:114: in _watched\n    operation()\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Spy object at 0xffffb1c65700>, old = 'tmp-8'\nnew = 'commit-3'\n\n    def rename(self, old: str, new: str) -> None:\n        \"\"\"Rename a file in one step. A synced file is durable under its new name at once.\"\"\"\n        self._step(f\"rename {old}\")\n        if old not in self._files:\n            raise StorageError(f\"no such file: {old}\")\n        if new in self._files:\n>           raise StorageError(f\"file exists: {new}\")\nE           stratum.api.StorageError: file exists: commit-3\n\n../solution-aq3yuof9/stratum/directory.py:70: StorageError\n\nDuring handling of the above exception, another exception occurred:\n\ncase = <function held_then_merge at 0xffffb0281300>\n\n    @table(CASES_10)\n    def test_10_commits_and_crashes(case: Case) -> None:\n>       case()\n\ntest_hidden.py:2644: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:2562: in held_then_merge\n    d.commit()\ntest_hidden.py:776: in commit\n    out = self._call(self.ix.commit)\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Duo object at 0xffffb1d"
+      },
+      "test_11_failed_calls_change_nothing": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_12_files_and_holds": {
+        "state": "failed",
+        "detail": "AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])\nassert 6 > 12\n +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})\n +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff85c7f650>.commits\n +      where <model.Model object at 0xffff85c7f650> = <test_hidden.Duo object at 0xffff85c7fd40>.m\ncase = <function series_after_old_generation at 0xffff8431c220>\n\n    @table(CASES_12)\n    def test_12_files_and_holds(case: Case) -> None:\n>       case()\n\ntest_hidden.py:3650: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:3593: in series_after_old_generation\n    series.commit(check=i % 3 == 0)\ntest_hidden.py:3330: in commit\n    if not self.d.commit():\ntest_hidden.py:782: in commit\n    self._published(out[0])\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <test_hidden.Duo object at 0xffff85c7fd40>, generation = 6\n\n    def _published(self, generation: int) -> None:\n        # \u00a77: the generation \"is greater than that of any commit in the directory\", and the newest\n        # published one stays there until the next publish.\n>       assert generation > max(self.m.commits), (generation, sorted(self.m.commits))\nE       AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])\nE       assert 6 > 12\nE        +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})\nE        +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff85c7f650>.commits\nE        +      where <model.Model object at 0xffff85c7f650> = <test_hidden.Duo object at 0xffff85c7fd40>.m\n\ntest_hidden.py:757: AssertionError"
+      },
+      "test_13_work": {
+        "state": "failed",
+        "detail": "AssertionError: work 34891, limit 28100 (\u00a79): delete, 50 words, 3 synonyms each\nassert 34891 <= 28100\ncase = <function delete_many_terms at 0xffff91442700>\n\n    @table(CASES_13)\n    def test_13_work(case: Case) -> None:\n        try:\n>           case()\n\ntest_hidden.py:4708: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:4220: in delete_many_terms\n    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f\"delete, {size} words, 3 synonyms each\")\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nlimit = 28100\ncall = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffff8b260140>>, 'long50-0')\nwhat = 'delete, 50 words, 3 synonyms each'\n\n    def within[T](limit: int, call: Callable[[], T], what: str) -> T:\n        got: list[T] = []\n        used = work(lambda: got.append(call()))\n>       assert used <= limit, f\"work {used}, limit {limit} (\u00a79): {what}\"\nE       AssertionError: work 34891, limit 28100 (\u00a79): delete, 50 words, 3 synonyms each\nE       assert 34891 <= 28100\n\ntest_hidden.py:3692: AssertionError"
+      },
+      "test_14_decoded_blocks": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_15_random_programs": {
+        "state": "failed",
+        "detail": "Failed: HIDDEN_SEED=1, program 47. Replay with:\nrun_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=('j',)), 't': Text(stopwords=frozenset({'b'}), synonyms={}, gap=3, copy_to=('s',)), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=2, max_segments=1), [('hold', (742,), None), ('commit', (False,), None), ('reopen', (False, 377), None), ('commit', (False,), 3)])\nTraceback (most recent call last):\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 510, in _call\n    out = (real(),)\n           ^^^^^^\n  File \"/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/index.py\", line 314, in commit\n    transaction.publish(commit)\n  File \"/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/commit.py\", line 126, in publish\n    self.directory.rename(self.pending, commit.manifest)\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 98, in rename\n    self._watched(partial(super().rename, old, new))\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 114, in _watched\n    operation()\n  File \"/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/directory.py\", line 70, in rename\n    raise StorageError(f\"file exists: {new}\")\nstratum.api.StorageError: file exists: commit-2\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 5581, in failure_of\n    run_program(schema, config, ops)\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 5570, in run_program\n    step(d, op, pictures, watch)\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 5540, in step\n    done = d.publish() if name == \"publish\" else d.commit()\n                                                 ^^^^^^^^^^\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 776, in commit\n    out = self._call(self.ix.commit)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py\", line 512, in _call\n    assert self.d.fired > fired, \"StorageError without a failing directory operation\"\nAssertionError: StorageError without a failing directory operation\nassert 0 > 0\n +  where 0 = <test_hidden.Spy object at 0xffff9b2d2840>.fired\n +    where <test_hidden.Spy object at 0xffff9b2d2840> = <test_hidden.Duo object at 0xffff9be9bcb0>.d\nHIDDEN_SEED=1, program 47. Replay with:\nrun_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=('j',"
+      }
+    },
+    "test_quality": {
+      "files": [
+        "tests/test_costs.py",
+        "tests/test_failures_and_crashes.py",
+        "tests/test_merges_keep_changes.py",
+        "tests/test_phrases_and_positions.py",
+        "tests/test_scores_and_order.py",
+        "tests/test_transparency.py"
+      ],
+      "mutants_total": 31,
+      "valid_cases": 30,
+      "invalid_cases": 0,
+      "fails_on_original": true,
+      "mutants_killed": {
+        "ceiling_combines_different_documents": false,
+        "clean_up_ignores_open_merges": true,
+        "commits_never_combine_files": true,
+        "commits_rewrite_all_changes": true,
+        "copies_before_own_values": true,
+        "delta_kept_after_failure": false,
+        "descending_reverses_ties": false,
+        "document_frequency_counts_deleted": true,
+        "equal_scores_are_all_visited": false,
+        "every_number_is_ranked": false,
+        "failed_commit_stays_pending": false,
+        "filter_ranges_ignored": false,
+        "full_put_keeps_document": true,
+        "gap_after_empty_value": false,
+        "gap_counts_as_length": true,
+        "merge_compares_every_document": false,
+        "merge_forgets_deletions_of_later_inputs": true,
+        "merge_forgets_numbers": true,
+        "merge_forgets_removed_numbers": true,
+        "merge_keeps_statistics_of_deleted": true,
+        "merge_orders_by_segment": false,
+        "moved_number_keeps_old_rank": false,
+        "pending_commit_not_captured": false,
+        "range_looks_at_every_document": false,
+        "ranges_visited_in_segment_order": true,
+        "same_term_same_position": true,
+        "sort_order_is_always_walked": false,
+        "statistics_not_reloaded": true,
+        "synonym_counted_twice": true,
+        "synonyms_of_deleted_still_counted": false,
+        "terms_counted_one_by_one": false
+      }
+    },
+    "scope": {
+      "outside_scope": [],
+      "api_changes": [],
+      "changed_lines": 1142,
+      "before_scaling": 25.0
+    },
+    "style": {
+      "ruff_check": "clean",
+      "ruff_format": "clean",
+      "mypy": "clean",
+      "new_suppressions": 0,
+      "before_scaling": 25.0
+    },
+    "public_tests": "passed"
+  },
+  "seconds": 72.1
+}

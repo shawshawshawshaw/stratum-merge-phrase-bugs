@@ -1,0 +1,76 @@
+{
+    "schema_version": 1,
+    "id": "60f0f39b-ec2f-4e9b-a52b-7e8e69d18b2c",
+    "started_at": "2026-12-29T23:20:23.104331",
+    "updated_at": "2026-12-29T23:21:32.086110",
+    "finished_at": "2026-12-29T23:21:32.086110",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "nop__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "blocked": 0.0,
+                        "code_quality": 0.0,
+                        "resolved": 0.0,
+                        "reward": 0.0,
+                        "scope": 0.0,
+                        "style": 0.0,
+                        "test_quality": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "code_quality": {
+                        "0.0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "test_quality": {
+                        "0.0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "scope": {
+                        "0.0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "style": {
+                        "0.0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "blocked": {
+                        "0": [
+                            "task__VGm9Dyx"
+                        ]
+                    },
+                    "resolved": {
+                        "0": [
+                            "task__VGm9Dyx"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

@@ -1,0 +1,141 @@
+{
+  "reward": 0.8483,
+  "code_quality": 23.333333333333332,
+  "test_quality": 14.827956989247312,
+  "scope": 23.333333333333332,
+  "style": 23.333333333333332,
+  "blocked": 0,
+  "resolved": 0,
+  "blocked_reasons": [],
+  "hidden_passed": 14,
+  "details": {
+    "hidden": {
+      "test_01_deletes_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_02_numbers_during_merge": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_03_value_gaps_and_positions": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_04_lengths_and_statistics": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_05_phrases": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_06_order_and_paging": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_07_buffer_and_replacement": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_08_searchers_are_pictures": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_09_facets_and_copies": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_10_commits_and_crashes": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_11_failed_calls_change_nothing": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_12_files_and_holds": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_13_work": {
+        "state": "failed",
+        "detail": "AssertionError: work 43444, limit 28100 (\u00a79): delete, 50 words, 3 synonyms each\nassert 43444 <= 28100\ncase = <function delete_many_terms at 0xffff89052700>\n\n    @table(CASES_13)\n    def test_13_work(case: Case) -> None:\n        try:\n>           case()\n\ntest_hidden.py:4707: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \ntest_hidden.py:4218: in delete_many_terms\n    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f\"delete, {size} words, 3 synonyms each\")\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nlimit = 28100\ncall = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffff8250dc70>>, 'long50-0')\nwhat = 'delete, 50 words, 3 synonyms each'\n\n    def within[T](limit: int, call: Callable[[], T], what: str) -> T:\n        got: list[T] = []\n        used = work(lambda: got.append(call()))\n>       assert used <= limit, f\"work {used}, limit {limit} (\u00a79): {what}\"\nE       AssertionError: work 43444, limit 28100 (\u00a79): delete, 50 words, 3 synonyms each\nE       assert 43444 <= 28100\n\ntest_hidden.py:3690: AssertionError"
+      },
+      "test_14_decoded_blocks": {
+        "state": "passed",
+        "detail": ""
+      },
+      "test_15_random_programs": {
+        "state": "passed",
+        "detail": ""
+      }
+    },
+    "test_quality": {
+      "files": [
+        "tests/test_contract_analysis.py",
+        "tests/test_contract_blocks.py",
+        "tests/test_contract_costs.py",
+        "tests/test_contract_durability.py",
+        "tests/test_contract_failures.py",
+        "tests/test_contract_state.py"
+      ],
+      "mutants_total": 31,
+      "valid_cases": 29,
+      "invalid_cases": 1,
+      "invalid_names": [
+        "tests.test_contract_costs::test_small_commits_keep_the_byte_bound_when_most_segments_disappear"
+      ],
+      "reference_output": "................F.............                                           [100%]\n=================================== FAILURES ===================================\n_____ test_small_commits_keep_the_byte_bound_when_most_segments_disappear ______\n\n    def test_small_commits_keep_the_byte_bound_when_most_segments_disappear() -> None:\n        size, commits = 600, 500\n        directory = Directory()\n        schema: Schema = {\"n\": Number()}\n        index = Index.create(directory, schema, Config(buffer_docs=1))\n        for i in range(size):\n            index.put(str(i), {\"n\": 0})\n        index.commit()\n        index.rollback()\n        before = directory.written\n        for value in range(commits):\n            index.set_number(\"0\", \"n\", value)\n            index.commit()\n        assert index.delete_where(Bool()) == size\n        index.commit()\n        # At the end S and n are both zero; earlier segment tables cannot be copied on every commit.\n>       assert directory.written - before <= (commits + 1) * 400 + 60 * (size + commits)\nE       assert (864665 - 15855) <= (((500 + 1) * 400) + (60 * (600 + 500)))\nE        +  where 864665 = <stratum.directory.Directory object at 0xffffa083fdd0>.written\n\ntests/test_contract_costs.py:155: AssertionError\n------ generated xml file: /tmp/grade-xglvqz_r/junit-zhq7baqy/result.xml -------\n=========================== short test summary info ============================\nFAILED tests/test_contract_costs.py::test_small_commits_keep_the_byte_bound_when_most_segments_disappear\n1 failed, 29 passed in 11.61s\n",
+      "fails_on_original": true,
+      "mutants_killed": {
+        "ceiling_combines_different_documents": true,
+        "clean_up_ignores_open_merges": false,
+        "commits_never_combine_files": true,
+        "commits_rewrite_all_changes": true,
+        "copies_before_own_values": true,
+        "delta_kept_after_failure": true,
+        "descending_reverses_ties": true,
+        "document_frequency_counts_deleted": true,
+        "equal_scores_are_all_visited": true,
+        "every_number_is_ranked": true,
+        "failed_commit_stays_pending": true,
+        "filter_ranges_ignored": true,
+        "full_put_keeps_document": false,
+        "gap_after_empty_value": true,
+        "gap_counts_as_length": false,
+        "merge_compares_every_document": true,
+        "merge_forgets_deletions_of_later_inputs": true,
+        "merge_forgets_numbers": true,
+        "merge_forgets_removed_numbers": false,
+        "merge_keeps_statistics_of_deleted": false,
+        "merge_orders_by_segment": true,
+        "moved_number_keeps_old_rank": false,
+        "pending_commit_not_captured": false,
+        "range_looks_at_every_document": true,
+        "ranges_visited_in_segment_order": true,
+        "same_term_same_position": true,
+        "sort_order_is_always_walked": true,
+        "statistics_not_reloaded": false,
+        "synonym_counted_twice": true,
+        "synonyms_of_deleted_still_counted": false,
+        "terms_counted_one_by_one": false
+      }
+    },
+    "scope": {
+      "outside_scope": [],
+      "api_changes": [],
+      "changed_lines": 1172,
+      "before_scaling": 25.0
+    },
+    "style": {
+      "ruff_check": "clean",
+      "ruff_format": "clean",
+      "mypy": "clean",
+      "new_suppressions": 0,
+      "before_scaling": 25.0
+    },
+    "public_tests": "passed"
+  },
+  "seconds": 312.3
+}

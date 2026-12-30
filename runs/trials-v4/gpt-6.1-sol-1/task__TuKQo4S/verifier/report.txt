@@ -1,0 +1,120 @@
+reward: 0.9258
+code_quality: 23.33
+test_quality: 22.58
+scope: 23.33
+style: 23.33
+blocked: 0
+resolved: 0
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  passed test_09_facets_and_copies
+  passed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  failed test_13_work
+  passed test_14_decoded_blocks
+  passed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_durability_regressions.py",
+    "tests/test_resource_regressions.py",
+    "tests/test_state_regressions.py"
+  ],
+  "mutants_total": 31,
+  "valid_cases": 32,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": false,
+    "commits_never_combine_files": true,
+    "commits_rewrite_all_changes": true,
+    "copies_before_own_values": true,
+    "delta_kept_after_failure": true,
+    "descending_reverses_ties": true,
+    "document_frequency_counts_deleted": true,
+    "equal_scores_are_all_visited": true,
+    "every_number_is_ranked": true,
+    "failed_commit_stays_pending": true,
+    "filter_ranges_ignored": true,
+    "full_put_keeps_document": false,
+    "gap_after_empty_value": true,
+    "gap_counts_as_length": true,
+    "merge_compares_every_document": true,
+    "merge_forgets_deletions_of_later_inputs": true,
+    "merge_forgets_numbers": true,
+    "merge_forgets_removed_numbers": true,
+    "merge_keeps_statistics_of_deleted": true,
+    "merge_orders_by_segment": true,
+    "moved_number_keeps_old_rank": true,
+    "pending_commit_not_captured": true,
+    "range_looks_at_every_document": true,
+    "ranges_visited_in_segment_order": true,
+    "same_term_same_position": true,
+    "sort_order_is_always_walked": true,
+    "statistics_not_reloaded": true,
+    "synonym_counted_twice": true,
+    "synonyms_of_deleted_still_counted": false,
+    "terms_counted_one_by_one": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 1137,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
+--- test_13_work
+AssertionError: work 97471, limit 73100 (§9): delete, 200 words, 3 synonyms each
+assert 97471 <= 73100
+case = <function delete_many_terms at 0xffff84761440>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4707: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4218: in delete_many_terms
+    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f"delete, {size} words, 3 synonyms each")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 73100
+call = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffff7d195880>>, 'long200-0')
+what = 'delete, 200 words, 3 synonyms each'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 97471, limit 73100 (§9): delete, 200 words, 3 synonyms each
+E       assert 97471 <= 73100
+
+test_hidden.py:3690: AssertionError

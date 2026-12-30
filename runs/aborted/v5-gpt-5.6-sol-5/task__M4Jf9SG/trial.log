@@ -1,0 +1,3 @@
+Skipping image OS validation for hb__e3152055e71725447f10ed8fedae5370: docker inspect returned 1
+Collecting main service artifacts
+Cleanup interrupted for task__M4Jf9SG, but agent environment stop is shielded and will complete

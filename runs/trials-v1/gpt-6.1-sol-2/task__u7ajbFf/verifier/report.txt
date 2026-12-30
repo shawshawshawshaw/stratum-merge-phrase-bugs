@@ -1,0 +1,78 @@
+reward: 0.9583
+code_quality: 25.0
+test_quality: 20.83
+scope: 25.0
+style: 25.0
+blocked: 0
+resolved: 1
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  passed test_09_facets_and_copies
+  passed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  passed test_13_cost
+  passed test_14_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_contract_interleavings.py",
+    "tests/test_contract_storage.py",
+    "tests/test_contract_values.py"
+  ],
+  "mutants_total": 18,
+  "valid_cases": 32,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "bound_uses_segment_average": false,
+    "clean_up_ignores_open_merges": true,
+    "copies_before_own_values": true,
+    "descending_reverses_ties": true,
+    "document_frequency_counts_deleted": false,
+    "failed_commit_stays_pending": true,
+    "full_put_keeps_document": true,
+    "gap_after_empty_value": true,
+    "gap_counts_as_length": false,
+    "merge_forgets_deletions_of_later_inputs": true,
+    "merge_forgets_numbers": true,
+    "merge_forgets_removed_numbers": true,
+    "merge_orders_by_segment": true,
+    "overlay_file_kept_after_failure": true,
+    "pending_commit_not_captured": false,
+    "same_term_same_position": true,
+    "searcher_shares_overlays": false,
+    "synonym_counted_twice": true
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 305,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:

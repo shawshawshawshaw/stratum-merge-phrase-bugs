@@ -1,0 +1,263 @@
+reward: 0.7226
+code_quality: 18.33
+test_quality: 17.26
+scope: 18.33
+style: 18.33
+blocked: 0
+resolved: 0
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  passed test_09_facets_and_copies
+  failed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  failed test_12_files_and_holds
+  failed test_13_work
+  passed test_14_decoded_blocks
+  failed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_costs.py",
+    "tests/test_failures_and_crashes.py",
+    "tests/test_merges_keep_changes.py",
+    "tests/test_phrases_and_positions.py",
+    "tests/test_scores_and_order.py",
+    "tests/test_transparency.py"
+  ],
+  "mutants_total": 31,
+  "valid_cases": 30,
+  "invalid_cases": 0,
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": true,
+    "commits_never_combine_files": true,
+    "commits_rewrite_all_changes": true,
+    "copies_before_own_values": true,
+    "delta_kept_after_failure": false,
+    "descending_reverses_ties": false,
+    "document_frequency_counts_deleted": true,
+    "equal_scores_are_all_visited": false,
+    "every_number_is_ranked": false,
+    "failed_commit_stays_pending": false,
+    "filter_ranges_ignored": false,
+    "full_put_keeps_document": true,
+    "gap_after_empty_value": false,
+    "gap_counts_as_length": true,
+    "merge_compares_every_document": false,
+    "merge_forgets_deletions_of_later_inputs": true,
+    "merge_forgets_numbers": true,
+    "merge_forgets_removed_numbers": true,
+    "merge_keeps_statistics_of_deleted": true,
+    "merge_orders_by_segment": false,
+    "moved_number_keeps_old_rank": false,
+    "pending_commit_not_captured": false,
+    "range_looks_at_every_document": false,
+    "ranges_visited_in_segment_order": true,
+    "same_term_same_position": true,
+    "sort_order_is_always_walked": false,
+    "statistics_not_reloaded": true,
+    "synonym_counted_twice": true,
+    "synonyms_of_deleted_still_counted": false,
+    "terms_counted_one_by_one": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 1142,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
+--- test_10_commits_and_crashes
+AssertionError: StorageError without a failing directory operation
+assert 0 > 0
+ +  where 0 = <test_hidden.Spy object at 0xffffb1c65700>.fired
+ +    where <test_hidden.Spy object at 0xffffb1c65700> = <test_hidden.Duo object at 0xffffb1d63710>.d
+self = <test_hidden.Duo object at 0xffffb1d63710>
+real = <bound method Index.commit of <stratum.index.Index object at 0xffffb1c658e0>>
+
+    def _call[T](
+        self, real: Callable[[], T], *, keeps: bool = False, limit: int | None = 0
+    ) -> tuple[T] | None:
+        """Run a call, with the armed failure if there is one. None if it failed."""
+        before = self.solid()
+        fired = self.d.fired
+        if self.fail is not None:
+            self.d.fail_after(self.fail)
+            self.fail = None
+        start = meter.decoded
+        out: tuple[T] | None = None
+        try:
+>           out = (real(),)
+
+test_hidden.py:510: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../solution-aq3yuof9/stratum/index.py:314: in commit
+    transaction.publish(commit)
+../solution-aq3yuof9/stratum/commit.py:126: in publish
+    self.directory.rename(self.pending, commit.manifest)
+test_hidden.py:98: in rename
+    self._watched(partial(super().rename, old, new))
+test_hidden.py:114: in _watched
+    operation()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Spy object at 0xffffb1c65700>, old = 'tmp-8'
+new = 'commit-3'
+
+    def rename(self, old: str, new: str) -> None:
+        """Rename a file in one step. A synced file is durable under its new name at once."""
+        self._step(f"rename {old}")
+        if old not in self._files:
+            raise StorageError(f"no such file: {old}")
+        if new in self._files:
+>           raise StorageError(f"file exists: {new}")
+E           stratum.api.StorageError: file exists: commit-3
+
+../solution-aq3yuof9/stratum/directory.py:70: StorageError
+
+During handling of the above exception, another exception occurred:
+
+case = <function held_then_merge at 0xffffb0281300>
+
+    @table(CASES_10)
+    def test_10_commits_and_crashes(case: Case) -> None:
+>       case()
+
+test_hidden.py:2644: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:2562: in held_then_merge
+    d.commit()
+test_hidden.py:776: in commit
+    out = self._call(self.ix.commit)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Duo object at 0xffffb1d
+--- test_12_files_and_holds
+AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])
+assert 6 > 12
+ +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})
+ +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff85c7f650>.commits
+ +      where <model.Model object at 0xffff85c7f650> = <test_hidden.Duo object at 0xffff85c7fd40>.m
+case = <function series_after_old_generation at 0xffff8431c220>
+
+    @table(CASES_12)
+    def test_12_files_and_holds(case: Case) -> None:
+>       case()
+
+test_hidden.py:3650: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:3593: in series_after_old_generation
+    series.commit(check=i % 3 == 0)
+test_hidden.py:3330: in commit
+    if not self.d.commit():
+test_hidden.py:782: in commit
+    self._published(out[0])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_hidden.Duo object at 0xffff85c7fd40>, generation = 6
+
+    def _published(self, generation: int) -> None:
+        # §7: the generation "is greater than that of any commit in the directory", and the newest
+        # published one stays there until the next publish.
+>       assert generation > max(self.m.commits), (generation, sorted(self.m.commits))
+E       AssertionError: (6, [1, 2, 3, 4, 5, 6, ...])
+E       assert 6 > 12
+E        +  where 12 = max({1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...})
+E        +    where {1: (), 2: (Doc(key='0-0', values={'f': ('a rare',)}, numbers={'n': 0, 'm': 0}, serial=1), Doc(key='0-1', values={'f':...={'n': 7, 'm': 0}, serial=8), Doc(key='0-8', values={'f': ('a b',)}, numbers={'m': 0, 'n': -828}, serial=9), ...), ...} = <model.Model object at 0xffff85c7f650>.commits
+E        +      where <model.Model object at 0xffff85c7f650> = <test_hidden.Duo object at 0xffff85c7fd40>.m
+
+test_hidden.py:757: AssertionError
+--- test_13_work
+AssertionError: work 34891, limit 28100 (§9): delete, 50 words, 3 synonyms each
+assert 34891 <= 28100
+case = <function delete_many_terms at 0xffff91442700>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4708: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4220: in delete_many_terms
+    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f"delete, {size} words, 3 synonyms each")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 28100
+call = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffff8b260140>>, 'long50-0')
+what = 'delete, 50 words, 3 synonyms each'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 34891, limit 28100 (§9): delete, 50 words, 3 synonyms each
+E       assert 34891 <= 28100
+
+test_hidden.py:3692: AssertionError
+--- test_15_random_programs
+Failed: HIDDEN_SEED=1, program 47. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=('j',)), 't': Text(stopwords=frozenset({'b'}), synonyms={}, gap=3, copy_to=('s',)), 'k': Keyword(copy_to=()), 'j': Keyword(copy_to=()), 'n': Number(), 'm': Number()}, Config(buffer_docs=2, max_segments=1), [('hold', (742,), None), ('commit', (False,), None), ('reopen', (False, 377), None), ('commit', (False,), 3)])
+Traceback (most recent call last):
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 510, in _call
+    out = (real(),)
+           ^^^^^^
+  File "/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/index.py", line 314, in commit
+    transaction.publish(commit)
+  File "/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/commit.py", line 126, in publish
+    self.directory.rename(self.pending, commit.manifest)
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 98, in rename
+    self._watched(partial(super().rename, old, new))
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 114, in _watched
+    operation()
+  File "/tmp/grade-rcqddhir/solution-aq3yuof9/stratum/directory.py", line 70, in rename
+    raise StorageError(f"file exists: {new}")
+stratum.api.StorageError: file exists: commit-2
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 5581, in failure_of
+    run_program(schema, config, ops)
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 5570, in run_program
+    step(d, op, pictures, watch)
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 5540, in step
+    done = d.publish() if name == "publish" else d.commit()
+                                                 ^^^^^^^^^^
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 776, in commit
+    out = self._call(self.ix.commit)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/grade-rcqddhir/hidden-c8_xutuk/test_hidden.py", line 512, in _call
+    assert self.d.fired > fired, "StorageError without a failing directory operation"
+AssertionError: StorageError without a failing directory operation
+assert 0 > 0
+ +  where 0 = <test_hidden.Spy object at 0xffff9b2d2840>.fired
+ +    where <test_hidden.Spy object at 0xffff9b2d2840> = <test_hidden.Duo object at 0xffff9be9bcb0>.d
+HIDDEN_SEED=1, program 47. Replay with:
+run_program({'s': Text(stopwords=frozenset(), synonyms={}, gap=0, copy_to=('j',

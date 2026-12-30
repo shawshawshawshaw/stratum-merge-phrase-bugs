@@ -1,0 +1,4 @@
+# The words "fox" and "lake" belong to different values of the field.
+put 1 {"title": ["the red fox", "lake at dawn"]}
+put 2 {"title": ["fox lake"]}
+search phrase title "fox lake"

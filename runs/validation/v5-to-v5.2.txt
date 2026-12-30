@@ -1,0 +1,40 @@
+Differences between the package of v5 (runs/archive-v5/task) and v5.2 (task):
+Files runs/archive-v5/task/RUBRIC.md and task/RUBRIC.md differ
+Files runs/archive-v5/task/solution/files/stratum/commit.py and task/solution/files/stratum/commit.py differ
+Files runs/archive-v5/task/solution/files/stratum/index.py and task/solution/files/stratum/index.py differ
+Files runs/archive-v5/task/solution/files/stratum/merge.py and task/solution/files/stratum/merge.py differ
+Files runs/archive-v5/task/solution/files/tests/test_regressions.py and task/solution/files/tests/test_regressions.py differ
+Files runs/archive-v5/task/solution/fix.patch and task/solution/fix.patch differ
+Files runs/archive-v5/task/tests/mutants/clean_up_ignores_open_merges/index.py and task/tests/mutants/clean_up_ignores_open_merges/index.py differ
+Files runs/archive-v5/task/tests/mutants/delta_kept_after_failure/commit.py and task/tests/mutants/delta_kept_after_failure/commit.py differ
+Files runs/archive-v5/task/tests/mutants/failed_commit_stays_pending/index.py and task/tests/mutants/failed_commit_stays_pending/index.py differ
+Files runs/archive-v5/task/tests/mutants/full_put_keeps_document/index.py and task/tests/mutants/full_put_keeps_document/index.py differ
+Files runs/archive-v5/task/tests/mutants/merge_compares_every_document/merge.py and task/tests/mutants/merge_compares_every_document/merge.py differ
+Files runs/archive-v5/task/tests/mutants/merge_forgets_deletions_of_later_inputs/merge.py and task/tests/mutants/merge_forgets_deletions_of_later_inputs/merge.py differ
+Files runs/archive-v5/task/tests/mutants/merge_forgets_numbers/merge.py and task/tests/mutants/merge_forgets_numbers/merge.py differ
+Files runs/archive-v5/task/tests/mutants/merge_forgets_removed_numbers/merge.py and task/tests/mutants/merge_forgets_removed_numbers/merge.py differ
+Files runs/archive-v5/task/tests/mutants/merge_keeps_statistics_of_deleted/merge.py and task/tests/mutants/merge_keeps_statistics_of_deleted/merge.py differ
+Files runs/archive-v5/task/tests/mutants/merge_orders_by_segment/merge.py and task/tests/mutants/merge_orders_by_segment/merge.py differ
+Files runs/archive-v5/task/tests/mutants/pending_commit_not_captured/index.py and task/tests/mutants/pending_commit_not_captured/index.py differ
+Files runs/archive-v5/task/tests/reference/stratum/commit.py and task/tests/reference/stratum/commit.py differ
+Files runs/archive-v5/task/tests/reference/stratum/index.py and task/tests/reference/stratum/index.py differ
+Files runs/archive-v5/task/tests/reference/stratum/merge.py and task/tests/reference/stratum/merge.py differ
+Files runs/archive-v5/task/tests/score.py and task/tests/score.py differ
+
+Identical, byte by byte:
+  instruction.md
+  task.toml
+  environment
+  tests/hidden
+  tests/original
+  tests/test.sh
+  tests/manifest.json
+  tests/BASIS.md
+
+tests/score.py, all differences:
+172,173c172,173
+< # The contract does not say how these are constructed.
+< NO_CONSTRUCTOR = ("Merge", "Searcher")
+---
+> # The contract does not say how these are constructed; an `Index` comes from `create` or `open`.
+> NO_CONSTRUCTOR = ("Index", "Merge", "Searcher")

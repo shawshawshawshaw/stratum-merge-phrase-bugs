@@ -1,0 +1,81 @@
+reward: 0.6253
+code_quality: 23.33
+test_quality: 0.0
+scope: 23.33
+style: 15.87
+blocked: 0
+resolved: 0
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  passed test_09_facets_and_copies
+  passed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  failed test_13_work
+  passed test_14_decoded_blocks
+  passed test_15_random_programs
+
+test_quality:
+{
+  "files": [],
+  "mutants_total": 31,
+  "reason": "no new tests/test_*.py file"
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 1419,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "stratum/searcher.py:160: error: No overload variant of \"next\" matches argument types \"Iterable[tuple[tuple[bool, int, int, int], int]]\", \"None\"  [call-overload]\nstratum/searcher.py:160: note: Possible overload variants:\nstratum/searcher.py:160: note:     def [_T] next(SupportsNext[_T], /) -> _T\nstratum/searcher.py:160: note:     def [_T, _VT] next(SupportsNext[_T], _VT, /) -> _T | _VT\nFound 1 error in 1 file (checked 22 source files)\n",
+  "new_suppressions": 0,
+  "before_scaling": 17.0
+}
+
+failures:
+--- test_13_work
+AssertionError: work 59832, limit 28100 (§9): delete, 50 words, 3 synonyms each
+assert 59832 <= 28100
+case = <function delete_many_terms at 0xffffa3915760>
+
+    @table(CASES_13)
+    def test_13_work(case: Case) -> None:
+        try:
+>           case()
+
+test_hidden.py:4708: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+test_hidden.py:4220: in delete_many_terms
+    within(12_500 + 300 * (size + 2), partial(ix.delete, key), f"delete, {size} words, 3 synonyms each")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+limit = 28100
+call = functools.partial(<bound method Index.delete of <stratum.index.Index object at 0xffff9bf2aa20>>, 'long50-0')
+what = 'delete, 50 words, 3 synonyms each'
+
+    def within[T](limit: int, call: Callable[[], T], what: str) -> T:
+        got: list[T] = []
+        used = work(lambda: got.append(call()))
+>       assert used <= limit, f"work {used}, limit {limit} (§9): {what}"
+E       AssertionError: work 59832, limit 28100 (§9): delete, 50 words, 3 synonyms each
+E       assert 59832 <= 28100
+
+test_hidden.py:3692: AssertionError

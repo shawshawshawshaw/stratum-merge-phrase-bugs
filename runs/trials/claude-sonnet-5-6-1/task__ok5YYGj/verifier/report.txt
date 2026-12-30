@@ -1,0 +1,98 @@
+reward: 0.9243
+code_quality: 25.0
+test_quality: 17.43
+scope: 25.0
+style: 25.0
+blocked: 0
+resolved: 1
+
+blocking:
+  - none
+
+hidden tests:
+  passed test_01_deletes_during_merge
+  passed test_02_numbers_during_merge
+  passed test_03_value_gaps_and_positions
+  passed test_04_lengths_and_statistics
+  passed test_05_phrases
+  passed test_06_order_and_paging
+  passed test_07_buffer_and_replacement
+  passed test_08_searchers_are_pictures
+  passed test_09_facets_and_copies
+  passed test_10_commits_and_crashes
+  passed test_11_failed_calls_change_nothing
+  passed test_12_files_and_holds
+  passed test_13_work
+  passed test_14_decoded_blocks
+  passed test_15_random_programs
+
+test_quality:
+{
+  "files": [
+    "tests/test_decoded_blocks.py",
+    "tests/test_durability.py",
+    "tests/test_merge_state.py",
+    "tests/test_positions_and_values.py",
+    "tests/test_work_limits.py"
+  ],
+  "mutants_total": 31,
+  "valid_cases": 67,
+  "invalid_cases": 1,
+  "invalid_names": [
+    "tests.test_durability::test_a_commit_needs_few_files_even_after_a_merge_in_between"
+  ],
+  "reference_output": "......................F.............................................     [100%]\n=================================== FAILURES ===================================\n_________ test_a_commit_needs_few_files_even_after_a_merge_in_between __________\n\n    def test_a_commit_needs_few_files_even_after_a_merge_in_between() -> None:\n        directory = Directory()\n        index = Index.create(directory, SCHEMA)\n        for number in range(16):\n            index.put(str(number), {\"body\": \"x\"})\n            index.flush()\n        wanted = state(index.searcher())\n        index.prepare_commit()\n        merge = index.begin_merge([s.name for s in index.segments()])\n        merge.run()\n        index.finish_merge(merge)\n        index.publish()\n        segments, documents = len(index.segments()), sum(s.docs for s in index.segments())\n>       assert needed_files(directory) <= 3 + segments * (2 + math.log2(1 + documents))\nE       assert 17 <= (3 + (1 * (2 + 4.087462841250339)))\nE        +  where 17 = needed_files(<stratum.directory.Directory object at 0xffff9b12ce30>)\nE        +  and   4.087462841250339 = <built-in function log2>((1 + 16))\nE        +    where <built-in function log2> = math.log2\n\ntests/test_durability.py:299: AssertionError\n------ generated xml file: /tmp/grade-xom8_akz/junit-1iq8je7x/result.xml -------\n=========================== short test summary info ============================\nFAILED tests/test_durability.py::test_a_commit_needs_few_files_even_after_a_merge_in_between\n1 failed, 67 passed in 9.79s\n",
+  "fails_on_original": true,
+  "mutants_killed": {
+    "ceiling_combines_different_documents": false,
+    "clean_up_ignores_open_merges": true,
+    "commits_never_combine_files": true,
+    "commits_rewrite_all_changes": true,
+    "copies_before_own_values": true,
+    "delta_kept_after_failure": true,
+    "descending_reverses_ties": true,
+    "document_frequency_counts_deleted": true,
+    "equal_scores_are_all_visited": true,
+    "every_number_is_ranked": true,
+    "failed_commit_stays_pending": true,
+    "filter_ranges_ignored": true,
+    "full_put_keeps_document": true,
+    "gap_after_empty_value": true,
+    "gap_counts_as_length": false,
+    "merge_compares_every_document": true,
+    "merge_forgets_deletions_of_later_inputs": true,
+    "merge_forgets_numbers": true,
+    "merge_forgets_removed_numbers": true,
+    "merge_keeps_statistics_of_deleted": true,
+    "merge_orders_by_segment": true,
+    "moved_number_keeps_old_rank": true,
+    "pending_commit_not_captured": false,
+    "range_looks_at_every_document": true,
+    "ranges_visited_in_segment_order": true,
+    "same_term_same_position": true,
+    "sort_order_is_always_walked": true,
+    "statistics_not_reloaded": true,
+    "synonym_counted_twice": true,
+    "synonyms_of_deleted_still_counted": false,
+    "terms_counted_one_by_one": false
+  }
+}
+
+scope:
+{
+  "outside_scope": [],
+  "api_changes": [],
+  "changed_lines": 1793,
+  "before_scaling": 25.0
+}
+
+style:
+{
+  "ruff_check": "clean",
+  "ruff_format": "clean",
+  "mypy": "clean",
+  "new_suppressions": 0,
+  "before_scaling": 25.0
+}
+
+failures:
